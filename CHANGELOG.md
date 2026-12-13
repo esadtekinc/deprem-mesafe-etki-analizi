@@ -56,11 +56,3 @@ Bu dosya, proje üzerindeki `0.2.0` kod kalitesi, fiziksel doğruluk, performans
 2. **İndirme Betiği HTTP Yönlendirme ve Çoklu Dosya Staging'i (`scripts/download_data.py`)**: `urlopen` başlangıç URL'sini `https://` ve `*.usgs.gov` olarak doğrular ancak olası HTTP yönlendirme (`30x redirect`) hedeflerini yeniden doğrulamaz; `download_usgs` birden çok ürünü tek bir staging klasörü yerine sırayla yazar.
 3. **Küçük İstatistik / Önbellek Kenar Durumları (`mmi_mapper/uncertainty.py`, `mmi_mapper/ml.py`)**: `mixture_quantile` girdi dizilerinde `NaN` varken erken çıkmadan 60 bisection iterasyonunu tamamlar; `load_default_model()` önbellekli tek `ResidualModel` örneğini doğrudan döndürür (mevcut salt-okunur çağrıcılar için güvenlidir).
 
----
-
-### Yukarı Akış (Upstream) PR Özeti (`Memreu/deprem-mesafe-etki-analizi`)
-
-Aşağıdaki özeti `Memreu/deprem-mesafe-etki-analizi` deposuna PR açarken doğrudan kullanabilirsiniz:
-
-```markdown
-
