@@ -17,7 +17,7 @@ LABELS = {**MODEL_LABELS, "lt_mean": "Mantık ağacı (ortalama)"}
 DIST_BINS = [0, 25, 50, 100, 200, 400, 1000]
 
 
-def predict_for_observations(event: Event, obs: pd.DataFrame, rupture=None, rupture_geojson=None):
+def predict_for_observations(event: Event, obs: pd.DataFrame, rupture=None, rupture_geojson=None, tree=None):
     """Gözlem noktalarında tüm modelleri çalıştırır ve artıkları (gözlem − tahmin) ekler."""
     rup = rupture or build_rupture(event.mag, event.lat, event.lon, event.depth, rake=event.rake,
                                    rupture_geojson=rupture_geojson)
@@ -29,7 +29,7 @@ def predict_for_observations(event: Event, obs: pd.DataFrame, rupture=None, rupt
         given = obs["vs30"].to_numpy(float)
         vs30 = np.where(np.isfinite(given), given, vs30)
     pred, _ = run_scenario(event, obs.lat.to_numpy(), obs.lon.to_numpy(), vs30=vs30, rupture=rup)
-    pred = add_uncertainty(pred, finite=rup.is_finite)
+    pred = add_uncertainty(pred, tree=tree, finite=rup.is_finite)
     keep = ["repi", "rhyp", "rjb", "rrup", "vs30"] + [c for c in pred.columns
                                                       if c in BENCH_MODELS or c.endswith("_sd") or c.startswith("lt_")
                                                       or c.startswith("p_ge")]

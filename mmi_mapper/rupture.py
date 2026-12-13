@@ -19,13 +19,16 @@ Earthquake Spectra 36(S1), doi:10.1177/8755293020944182.
 
 from __future__ import annotations
 
+import functools
 import json
 import math
+import numbers
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+import shapely
 from pyproj import Transformer
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.ops import substring, unary_union
@@ -33,12 +36,25 @@ from shapely.ops import substring, unary_union
 GEM_TURKEY = Path(__file__).resolve().parent.parent / "data" / "faults" / "gem_active_faults_turkey.geojson"
 FINITE_FAULT_MIN_MW = 6.5
 
+_THINGBAIJAM2017 = {
+    "strike_slip": ((-2.943, 0.681), (-0.543, 0.261)),
+    "reverse": ((-2.693, 0.614), (-1.669, 0.435)),
+    "normal": ((-1.722, 0.485), (-0.829, 0.323)),
+}
+
 
 # ---------------------------------------------------------------------------
-# Ölçek yasaları (Thingbaijam vd. 2017) — OpenQuake uygulaması
+# Ölçek yasaları (Thingbaijam vd. 2017)
 # ---------------------------------------------------------------------------
+def normalize_rake(rake: float) -> float:
+    """Kayma açısını [-180, 180] derece aralığına getirir."""
+    val = float(rake)
+    r = ((val + 180.0) % 360.0) - 180.0
+    return 180.0 if r == -180.0 and val > 0 else r
+
+
 def faulting_style(rake: float) -> str:
-    r = ((rake + 180) % 360) - 180
+    r = normalize_rake(rake)
     if 45 < r < 135:
         return "reverse"
     if -135 < r < -45:
@@ -47,12 +63,9 @@ def faulting_style(rake: float) -> str:
 
 
 def thingbaijam2017(mag: float, rake: float) -> tuple[float, float]:
-    """Medyan fay uzunluğu ve genişliği (km)."""
-    from openquake.hazardlib.scalerel import thingbaijam2017 as t
-
-    cls = {"strike_slip": t.ThingbaijamStrikeSlip, "reverse": t.ThingbaijamReverseFault,
-           "normal": t.ThingbaijamNormalFault}[faulting_style(rake)]()
-    return float(cls.get_median_length(mag)), float(cls.get_median_width(mag))
+    """Medyan fay uzunluğu ve genişliği (km) — Thingbaijam, Mai & Goda (2017) Tablo 1."""
+    (al, bl), (aw, bw) = _THINGBAIJAM2017[faulting_style(rake)]
+    return float(10.0 ** (al + bl * float(mag))), float(10.0 ** (aw + bw * float(mag)))
 
 
 # ---------------------------------------------------------------------------
@@ -107,8 +120,9 @@ class Rupture:
         return unary_union(polys)
 
     def trace_lonlat(self) -> list[list[tuple[float, float]]]:
+        top_quads = [q for q in self.quads if q[:2, 2].min() <= self.ztor + 0.5] or self.quads
         out = []
-        for q in self.quads:
+        for q in top_quads:
             lo, la = self.proj.lonlat(q[[0, 1], 0], q[[0, 1], 1])
             out.append(list(zip(lo, la)))
         return out
@@ -140,17 +154,25 @@ class Rupture:
     def distances(self, lat, lon) -> dict[str, np.ndarray]:
         lat = np.atleast_1d(np.asarray(lat, float))
         lon = np.atleast_1d(np.asarray(lon, float))
+        if lat.size == 0:
+            return dict(
+                repi=np.empty(0, dtype=float),
+                rhyp=np.empty(0, dtype=float),
+                rjb=np.empty(0, dtype=float),
+                rrup=np.empty(0, dtype=float),
+            )
         x, y = self.proj.xy(lon, lat)
         x, y = np.asarray(x), np.asarray(y)
         repi = np.hypot(x, y)
         rhyp = np.hypot(repi, self.depth)
         if not self.is_finite:
             return dict(repi=repi, rhyp=rhyp, rjb=repi.copy(), rrup=rhyp.copy())
+        pts = shapely.points(x, y)
         footprint = self.surface_projection()
-        rjb = np.array([footprint.distance(Point(a, b)) for a, b in zip(x, y)])
+        rjb = np.asarray(shapely.distance(footprint, pts), dtype=float)
         if abs(self.dip - 90.0) < 1e-6:
             lines = unary_union([LineString(q[[0, 1], :2]) for q in self.quads])
-            dh = np.array([lines.distance(Point(a, b)) for a, b in zip(x, y)])
+            dh = np.asarray(shapely.distance(lines, pts), dtype=float)
             rrup = np.hypot(dh, self.ztor)
         else:
             mesh = self._mesh()
@@ -192,6 +214,8 @@ def _quads_from_trace(xy: np.ndarray, dip: float, ztor: float, width: float) -> 
 def rupture_from_trace(mag, lat, lon, depth, trace_lonlat, rake=0.0, dip=90.0, ztor=0.0, width=None,
                        seismogenic_bottom=20.0, source="kullanıcı fay izi") -> Rupture:
     """Verilen fay izinden (boylam, enlem listesi) düzlemsel sonlu fay oluşturur."""
+    if not (0.0 < float(dip) <= 90.0):
+        raise ValueError(f"Fay eğimi (dip) (0, 90] aralığında olmalı: {dip}")
     rup = Rupture(mag=mag, lat=lat, lon=lon, depth=depth, rake=rake, source=source, dip=dip, ztor=ztor)
     if width is None:
         _, width = thingbaijam2017(mag, rake)
@@ -204,7 +228,27 @@ def rupture_from_trace(mag, lat, lon, depth, trace_lonlat, rake=0.0, dip=90.0, z
     return rup
 
 
-def rupture_from_geojson(mag, lat, lon, depth, path, rake=0.0, z_scale=None, source=None) -> Rupture:
+def _ffm_mean_rake(feats: list[dict]) -> float:
+    rakes, weights = [], []
+    for f in feats:
+        p = f.get("properties") or {}
+        rk = p.get("rake")
+        if not isinstance(rk, numbers.Real) or isinstance(rk, bool) or not math.isfinite(float(rk)):
+            continue
+        sl = p.get("slip")
+        w = max(float(sl), 0.0) if (isinstance(sl, numbers.Real) and not isinstance(sl, bool) and math.isfinite(float(sl))) else 1.0
+        rakes.append(float(rk))
+        weights.append(w)
+    if not rakes:
+        return 0.0
+    w_arr = np.asarray(weights, dtype=float)
+    if float(w_arr.sum()) <= 0.0:
+        w_arr = np.ones(len(rakes), dtype=float)
+    rad = np.radians(np.asarray(rakes, dtype=float))
+    return normalize_rake(math.degrees(math.atan2(float(np.sum(w_arr * np.sin(rad))), float(np.sum(w_arr * np.cos(rad))))))
+
+
+def rupture_from_geojson(mag, lat, lon, depth, path, rake=None, z_scale=None, source=None) -> Rupture:
     """3B çokgenlerden (ShakeMap rupture.json / FFM alt fayları) sonlu fay.
 
     Her halka [boylam, enlem, derinlik] köşelerinden oluşur. 2n köşeli bir halka, ilk n noktası
@@ -213,12 +257,13 @@ def rupture_from_geojson(mag, lat, lon, depth, path, rake=0.0, z_scale=None, sou
     ``z_scale`` derinliği km'ye çevirir (ör. metre için 0.001). Verilmezse otomatik seçilir: en büyük derinlik
     100'den büyükse metre kabul edilir (USGS FFM.geojson metre, ShakeMap rupture.json km kullanır).
     """
-    gj = json.loads(Path(path).read_text())
+    gj = json.loads(Path(path).read_text(encoding="utf-8"))
     if z_scale is None:
         zs = [c[2] for c in _iter_coords(gj) if len(c) > 2]
         z_scale = 0.001 if zs and max(zs) > 100 else 1.0
     feats = gj["features"] if gj.get("type") == "FeatureCollection" else [gj]
-    rup = Rupture(mag=mag, lat=lat, lon=lon, depth=depth, rake=rake, source=source or Path(path).name)
+    rk_val = _ffm_mean_rake(feats) if rake is None else normalize_rake(rake)
+    rup = Rupture(mag=mag, lat=lat, lon=lon, depth=depth, rake=rk_val, source=source or Path(path).name)
     for f in feats:
         g = f["geometry"]
         polys = g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]]
@@ -241,7 +286,14 @@ def rupture_from_geojson(mag, lat, lon, depth, path, rake=0.0, z_scale=None, sou
         # Uzunluk: en sığ sıradaki dörtgenlerin üst kenar uzunlukları toplamı (FFM ızgarasında yalnızca üst sıra)
         top = [q for q in rup.quads if q[:2, 2].min() <= rup.ztor + 0.5]
         rup.length = float(sum(np.linalg.norm(q[1, :2] - q[0, :2]) for q in top))
-        rup.width = float(np.mean([np.linalg.norm(q[3] - q[0]) for q in rup.quads]))
+        total_area = sum(
+            0.5 * (np.linalg.norm(np.cross(q[1] - q[0], q[3] - q[0]))
+                   + np.linalg.norm(np.cross(q[2] - q[1], q[3] - q[1])))
+            for q in rup.quads
+        )
+        rup.width = float(total_area / rup.length) if rup.length > 1e-6 else float(
+            np.mean([np.linalg.norm(q[3] - q[0]) for q in rup.quads])
+        )
     return rup
 
 
@@ -278,18 +330,26 @@ def _first_number(s, default):
     return float(m.group()) if m else default
 
 
-def load_gem_faults(path=GEM_TURKEY) -> list[dict]:
-    gj = json.loads(Path(path).read_text())
+@functools.lru_cache(maxsize=4)
+def _load_gem_faults_cached(resolved: Path, mtime_ns: int) -> tuple[dict, ...]:
+    gj = json.loads(resolved.read_text(encoding="utf-8"))
     out = []
     for f in gj["features"]:
         p = f["properties"]
-        out.append(dict(coords=np.array(f["geometry"]["coordinates"], float)[:, :2],
+        coords = np.array(f["geometry"]["coordinates"], float)[:, :2]
+        coords.flags.writeable = False
+        out.append(dict(coords=coords,
                         dip=_first_number(p.get("average_dip"), 90.0),
                         rake=_first_number(p.get("average_rake"), 0.0),
                         usd=_first_number(p.get("upper_seis_depth"), 0.0),
                         lsd=_first_number(p.get("lower_seis_depth"), 20.0),
                         slip_type=p.get("slip_type"), catalog_id=p.get("catalog_id")))
-    return out
+    return tuple(out)
+
+
+def load_gem_faults(path=GEM_TURKEY) -> list[dict]:
+    resolved = Path(path).resolve()
+    return [dict(f) for f in _load_gem_faults_cached(resolved, resolved.stat().st_mtime_ns)]
 
 
 def _azimuth(a, b):
@@ -387,7 +447,7 @@ def rupture_from_gem(mag, lat, lon, depth, rake=None, faults=None, search_km=25.
 def build_rupture(mag, lat, lon, depth, rake=None, rupture_geojson=None, z_scale=None, use_finite=None) -> Rupture:
     """Önerilen varsayılan: FFM/rupture dosyası varsa onu, yoksa Mw ≥ 6.5 için GEM tabanlı sonlu fay."""
     if rupture_geojson:
-        return rupture_from_geojson(mag, lat, lon, depth, rupture_geojson, rake=rake or 0.0, z_scale=z_scale)
+        return rupture_from_geojson(mag, lat, lon, depth, rupture_geojson, rake=rake, z_scale=z_scale)
     if use_finite is None:
         use_finite = mag >= FINITE_FAULT_MIN_MW
     if use_finite:

@@ -31,3 +31,22 @@ def test_mixture_properties():
 def test_finite_fault_downweights_bayrak():
     w = LogicTree().effective(finite=True)
     assert w["bayrak2019"] < 0.06 and sum(w.values()) == pytest.approx(1.0)
+
+
+def test_zero_weights_and_missing_columns_raise():
+    with pytest.raises(ValueError):
+        LogicTree(weights={"allen2012_rrup": 0.0}).effective(finite=False)
+    with pytest.raises(ValueError):
+        add_uncertainty(pd.DataFrame({"foo": [1.0]}), LogicTree(), finite=False)
+
+
+def test_add_uncertainty_empty_dataframe():
+    df = pd.DataFrame({
+        "allen2012_rrup": pd.Series(dtype=float), "allen2012_rrup_sd": pd.Series(dtype=float),
+        "kale2015_wgrw12": pd.Series(dtype=float), "kale2015_wgrw12_sd": pd.Series(dtype=float),
+        "kale2015_ba14": pd.Series(dtype=float), "kale2015_ba14_sd": pd.Series(dtype=float),
+        "bayrak2019": pd.Series(dtype=float), "bayrak2019_sd": pd.Series(dtype=float),
+    })
+    out = add_uncertainty(df, LogicTree(), finite=False)
+    assert len(out) == 0
+    assert {"lt_mean", "lt_p16", "lt_p50", "lt_p84", "p_ge_7", "p_ge_8"} <= set(out.columns)

@@ -44,8 +44,10 @@ def main():
     import pandas as pd
 
     usgs = pd.read_csv(ROOT / "data" / "observations" / "usgs_observations.csv")
+    koeri_km = O.load_koeri(event_id="us6000jllz")
     afad = usgs[(usgs.event_id == "us6000jllz") & (usgs.source == "AFAD (ShakeMap)")]
-    obs = pd.concat([O.load_koeri(event_id="us6000jllz"), afad], ignore_index=True)
+    afad = afad[~afad["station"].isin(koeri_km["station"].dropna())]
+    obs = pd.concat([koeri_km, afad], ignore_index=True)
     layered_map(ev, g, rup, obs, places).save(RES / "kahramanmaras_map.html")
 
     ny, nx = g.attrs["grid_shape"]

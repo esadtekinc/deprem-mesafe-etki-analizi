@@ -11,6 +11,7 @@ Benchmark betiği, Streamlit arayüzü ve not defteri aynı seçimleri bu modül
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 
 import pandas as pd
@@ -31,9 +32,16 @@ GEOMETRIES = {
 }
 
 
+@functools.lru_cache(maxsize=4)
+def _read_csv_cached(resolved: Path, mtime_ns: int, index_col: str | None) -> pd.DataFrame:
+    df = pd.read_csv(resolved)
+    return df.set_index(index_col) if index_col else df
+
+
 def load_events(path=EVENTS_CSV) -> pd.DataFrame:
     """Olay tablosu, ``event_id`` dizinli."""
-    return pd.read_csv(path).set_index("event_id")
+    resolved = Path(path).resolve()
+    return _read_csv_cached(resolved, resolved.stat().st_mtime_ns, "event_id").copy()
 
 
 def get_event(event_id: str, events: pd.DataFrame | None = None) -> Event:
@@ -64,7 +72,8 @@ def event_rupture(event_id: str, geometry: str = "auto", events: pd.DataFrame | 
 
 def usgs_observations(event_id: str, path=USGS_OBS, raw_dir=RAW) -> pd.DataFrame:
     """Olayın tüm gözlemleri: repodaki USGS tablosu + varsa elle eklenen AFAD ve saha dosyaları."""
-    u = pd.read_csv(path)
+    resolved = Path(path).resolve()
+    u = _read_csv_cached(resolved, resolved.stat().st_mtime_ns, None)
     parts = [u[u.event_id == event_id].drop(columns=["event_id"])]
     folder = Path(raw_dir) / event_id
     if (folder / "afad_stations.csv").exists():

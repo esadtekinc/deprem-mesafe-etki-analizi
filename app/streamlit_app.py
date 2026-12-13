@@ -9,14 +9,13 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from mmi_mapper import events as E  # noqa: E402
+from mmi_mapper import benchmark as B, events as E, ml  # noqa: E402
 from mmi_mapper.exposure import exposure  # noqa: E402
 from mmi_mapper.grid import run_latlon_grid  # noqa: E402
 from mmi_mapper.mapping import layered_map  # noqa: E402
 from mmi_mapper.model import MODEL_LABELS, Event, run_scenario  # noqa: E402
 from mmi_mapper.rupture import build_rupture  # noqa: E402
 from mmi_mapper.scale import describe, to_roman  # noqa: E402
-from mmi_mapper.site import assign_vs30  # noqa: E402
 from mmi_mapper.uncertainty import LogicTree, add_uncertainty  # noqa: E402
 
 st.set_page_config(page_title="MMI Intensity Mapper", page_icon="🌍", layout="wide")
@@ -47,12 +46,15 @@ with st.sidebar:
     has_usgs_fault = is_event and E.rupture_file(eid, EVENTS) is not None and not edited
     geo_keys = (["auto"] if has_usgs_fault else []) + ["gem", "point"]
     default_geo = 0 if has_usgs_fault or mag >= 6.5 else geo_keys.index("point")
-    geometry = st.radio("Fay", geo_keys, index=default_geo, format_func=GEOMETRY_OPTIONS.get, key=f"geo_{eid}")
+    geometry = st.radio("Fay", geo_keys, index=default_geo, format_func=GEOMETRY_OPTIONS.get,
+                        key=f"geo_{eid}_{int(has_usgs_fault)}")
     if is_event and not has_usgs_fault and not edited:
         st.caption("Bu deprem için kullanılabilir bir USGS fayı yok; otomatik GEM fayı kullanılır.")
 
     use_raster = st.checkbox("Vs30: USGS Global Vs30 rasteri", value=True)
     vs30 = None if use_raster else st.number_input("Sabit Vs30 (m/s)", 150.0, 1500.0, 760.0, 10.0)
+    has_ml_model = ml.load_default_model() is not None
+    show_ml = st.checkbox("Deneysel: Hibrit ML (Kale 2015 + LightGBM)", value=False, disabled=not has_ml_model)
     st.header("Mantık ağacı ağırlıkları")
     w = {k: st.slider(MODEL_LABELS[k], 0.0, 1.0, v, 0.05) for k, v in LogicTree().weights.items()}
     st.header("Harita")
@@ -77,35 +79,49 @@ def get_rupture(mag, lat, lon, depth, geometry, eid):
 
 
 @st.cache_data(show_spinner="Hesaplanıyor…")
-def compute(mag, lat, lon, depth, eid, geometry, vs30, wt, half, step):
+def compute(mag, lat, lon, depth, eid, geometry, vs30, wt, half, step, show_ml=False):
     e = Event(mag, lat, lon, depth, event_id=eid)
     rup = get_rupture(mag, lat, lon, depth, geometry, eid)
     t = LogicTree(weights=dict(wt))
     g, _ = run_latlon_grid(e, half, step, vs30=vs30, tree=t, rupture=rup)
+    if show_ml:
+        hyb = ml.predict_scenario_ml(g, mag, depth)
+        if hyb is not None:
+            g["hybrid_ml"] = hyb
     table, places, _ = exposure(e, half + 0.5, tree=t, vs30=vs30, rupture=rup)
     return g, table, places
 
 
 @st.cache_data(show_spinner="Gözlemler hesaplanıyor…")
-def compute_observations(eid, geometry, wt):
+def compute_observations(eid, geometry, wt, show_ml=False):
     """Gözlem noktalarında tahmin; Vs30 benchmark'taki gibi gözlemdeki değer, yoksa raster."""
     obs = E.usgs_observations(eid).reset_index(drop=True)
     if obs.empty:
         return obs
     ev_ = E.get_event(eid, EVENTS)
     rup = get_rupture(ev_.mag, ev_.lat, ev_.lon, ev_.depth, geometry, eid)
-    v, _ = assign_vs30(obs.lat.to_numpy(), obs.lon.to_numpy())
-    if "vs30" in obs:
-        v = np.where(np.isfinite(obs.vs30.to_numpy(float)), obs.vs30.to_numpy(float), v)
-    o, _ = run_scenario(ev_, obs.lat.to_numpy(), obs.lon.to_numpy(), vs30=v, rupture=rup)
-    o = add_uncertainty(o, LogicTree(weights=dict(wt)), finite=rup.is_finite)
-    cols = [k for k in MODEL_LABELS if k in o] + ["lt_mean", "lt_p16", "lt_p50", "lt_p84", "rrup"]
-    return pd.concat([obs.drop(columns=["rrup"], errors="ignore"), o[cols]], axis=1)
+    o, _ = B.predict_for_observations(ev_, obs, rupture=rup, tree=LogicTree(weights=dict(wt)))
+    if show_ml:
+        hyb = ml.predict_scenario_ml(o, ev_.mag, ev_.depth)
+        if hyb is not None:
+            o["hybrid_ml"] = hyb
+    return o
+
+
+@st.cache_data(show_spinner="Harita hazırlanıyor…")
+def render_map_html(mag, lat, lon, depth, eid, geometry, vs30, wt, half, step, with_obs, show_ml) -> str:
+    e = Event(mag, lat, lon, depth, event_id=eid)
+    g_, _, places_ = compute(mag, lat, lon, depth, eid, geometry, vs30, wt, half, step, show_ml)
+    rup_ = get_rupture(mag, lat, lon, depth, geometry, eid)
+    obs_ = compute_observations(eid, geometry, wt, show_ml) if with_obs else None
+    return layered_map(e, g_, rup_, obs_, places_).get_root().render()
 
 
 def residual_table(obs: pd.DataFrame) -> pd.DataFrame:
     """Gözlem türü × model: sapma (gözlem − tahmin) ve RMSE."""
     models = {**{k: MODEL_LABELS[k] for k in MODEL_LABELS if k in obs}, "lt_mean": "Mantık ağacı (ortalama)"}
+    if "hybrid_ml" in obs:
+        models["hybrid_ml"] = "Hibrit ML (Kale 2015 + LightGBM)"
     rows = []
     for grp, d in [("Tümü", obs), *obs.groupby("obs_type")]:
         row = {"Gözlem türü": grp, "N": len(d)}
@@ -117,9 +133,10 @@ def residual_table(obs: pd.DataFrame) -> pd.DataFrame:
 
 
 wt = tuple(w.items())
-g, table, places = compute(mag, lat, lon, depth, ev.event_id, geometry, vs30, wt, half, step)
+with_obs = is_event and not edited
+g, table, places = compute(mag, lat, lon, depth, ev.event_id, geometry, vs30, wt, half, step, show_ml)
 rup = get_rupture(mag, lat, lon, depth, geometry, ev.event_id)
-obs = compute_observations(eid, geometry, wt) if is_event and not edited else None
+obs = compute_observations(eid, geometry, wt, show_ml) if with_obs else None
 
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Kaynak", "Sonlu fay" if rup.is_finite else "Nokta kaynak",
@@ -135,7 +152,7 @@ st.caption(f"Fay kaynağı: {rup.source}")
 
 tab1, tab2, tab3, tab4 = st.tabs(["🗺️ Harita", "👥 Nüfus maruziyeti", "📍 Nokta sorgusu", "📊 Gözlemler"])
 with tab1:
-    html = layered_map(ev, g, rup, obs, places).get_root().render()
+    html = render_map_html(mag, lat, lon, depth, ev.event_id, geometry, vs30, wt, half, step, with_obs, show_ml)
     if hasattr(st, "iframe"):
         st.iframe(html, height=620)
     else:  # eski Streamlit sürümleri
@@ -146,16 +163,27 @@ with tab1:
 with tab2:
     st.dataframe(table.style.format({"%16": "{:,.0f}", "Medyan": "{:,.0f}", "%84": "{:,.0f}"}), hide_index=True)
     st.caption("PAGER mantığı; nüfus GeoNames ≥ 15 000 yerleşimlerinden (kırsal nüfus hariç).")
-    st.dataframe(places.head(25)[["name", "population", "rrup", "lt_p16", "lt_p50", "lt_p84", "p_ge_8"]],
-                 hide_index=True)
+    if places.empty:
+        st.info("Bu harita penceresinde nüfusu ≥ 15 000 olan yerleşim bulunamadı.")
+    else:
+        st.dataframe(places.head(25)[["name", "population", "rrup", "lt_p16", "lt_p50", "lt_p84", "p_ge_8"]],
+                     hide_index=True)
 with tab3:
     q_lat = st.number_input("Enlem", value=lat + 0.3, format="%.4f")
     q_lon = st.number_input("Boylam", value=lon + 0.3, format="%.4f")
-    d, _ = run_scenario(ev, [q_lat], [q_lon], vs30=vs30, rupture=rup)
-    d = add_uncertainty(d, tree, finite=rup.is_finite).iloc[0]
+    d_df, _ = run_scenario(ev, [q_lat], [q_lon], vs30=vs30, rupture=rup)
+    d_df = add_uncertainty(d_df, tree, finite=rup.is_finite)
+    if show_ml:
+        hyb_pt = ml.predict_scenario_ml(d_df, ev.mag, ev.depth)
+        if hyb_pt is not None:
+            d_df["hybrid_ml"] = hyb_pt
+    d = d_df.iloc[0]
     st.write(f"Repi {d.repi:.1f} km · Rjb {d.rjb:.1f} km · Rrup {d.rrup:.1f} km · Vs30 {d.vs30:.0f} m/s")
-    st.dataframe(pd.DataFrame([{"model": MODEL_LABELS[k], "medyan": d[k],
-                                "σ": d.get(f"{k}_sd", np.nan)} for k in MODEL_LABELS]), hide_index=True)
+    model_rows = [{"model": MODEL_LABELS[k], "medyan": d[k], "σ": d.get(f"{k}_sd", np.nan)}
+                  for k in MODEL_LABELS if k in d]
+    if "hybrid_ml" in d:
+        model_rows.append({"model": "Hibrit ML (Kale 2015 + LightGBM)", "medyan": float(d.hybrid_ml), "σ": np.nan})
+    st.dataframe(pd.DataFrame(model_rows), hide_index=True)
     st.success(f"Mantık ağacı: {d.lt_p16:.2f} / {d.lt_p50:.2f} / {d.lt_p84:.2f} → {to_roman(d.lt_p50)} "
                f"({describe(d.lt_p50)[0]}) · P(≥VII) {d.p_ge_7:.0%} · P(≥VIII) {d.p_ge_8:.0%}")
 with tab4:
@@ -168,5 +196,5 @@ with tab4:
         st.caption("Kaynak: USGS ComCat (DYFI, ShakeMap istasyonları, makrosismik saha şiddetleri). "
                    "Enstrümantal gözlemlerde PGV, Worden vd. (2012) ile MMI'ya çevrildi.")
         show = [c for c in ["obs_type", "source", "station", "lat", "lon", "rrup", "pgv_cms", "n_resp", "obs_mmi",
-                            "lt_p16", "lt_p50", "lt_p84"] if c in obs]
+                            "lt_p16", "lt_p50", "lt_p84", "hybrid_ml"] if c in obs]
         st.dataframe(obs[show].sort_values("rrup"), hide_index=True)

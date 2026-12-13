@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+import functools
+import importlib.util
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -21,6 +23,7 @@ import pandas as pd
 FEATURES = ["mag", "log_rrup", "log_vs30", "ev_depth_km", "lat", "lon"]
 MONOTONE = [1, -1, -1, 0, 0, 0]
 BACKBONE = "kale2015_wgrw12"
+DEFAULT_MODEL_PATH = Path(__file__).resolve().parent.parent / "results" / "ml" / "lgbm_residual_model.txt"
 PARAMS = dict(objective="regression", learning_rate=0.03, n_estimators=300, num_leaves=8, max_depth=3,
               min_child_samples=25, subsample=0.8, subsample_freq=1, colsample_bytree=0.9, reg_lambda=5.0,
               monotone_constraints=MONOTONE, monotone_constraints_method="advanced", random_state=42, verbose=-1)
@@ -43,6 +46,10 @@ class ResidualModel:
     params: dict = field(default_factory=lambda: dict(PARAMS))
     model: object = None
 
+    def _require_fitted(self) -> None:
+        if self.model is None:
+            raise RuntimeError("ResidualModel henüz eğitilmedi (fit) veya yüklenmedi (load).")
+
     def fit(self, df: pd.DataFrame):
         import lightgbm as lgb
 
@@ -51,13 +58,16 @@ class ResidualModel:
         return self
 
     def correction(self, df: pd.DataFrame) -> np.ndarray:
+        self._require_fitted()
         return self.model.predict(build_features(df))  # init_score dahil değil → yalnızca artık düzeltmesi
 
     def predict(self, df: pd.DataFrame) -> np.ndarray:
         return df[self.backbone].to_numpy(float) + self.correction(df)
 
     def save(self, path):
-        self.model.booster_.save_model(str(path))
+        self._require_fitted()
+        booster = getattr(self.model, "booster_", self.model)
+        booster.save_model(str(path))
 
     @classmethod
     def load(cls, path):
@@ -66,6 +76,40 @@ class ResidualModel:
         m = cls()
         m.model = lgb.Booster(model_file=str(path))
         return m
+
+
+@functools.lru_cache(maxsize=2)
+def _load_cached_model(resolved: Path, mtime_ns: int) -> ResidualModel:
+    return ResidualModel.load(resolved)
+
+
+def load_default_model(path: str | Path = DEFAULT_MODEL_PATH) -> ResidualModel | None:
+    """Varsayılan LightGBM artık modelini önbellekten yükler; dosya ya da lightgbm yoksa ``None``."""
+    try:
+        has_lgb = importlib.util.find_spec("lightgbm") is not None
+    except ModuleNotFoundError:
+        has_lgb = False
+    p = Path(path)
+    if not has_lgb or not p.exists():
+        return None
+    resolved = p.resolve()
+    return _load_cached_model(resolved, resolved.stat().st_mtime_ns)
+
+
+def predict_scenario_ml(df: pd.DataFrame, mag: float, depth_km: float,
+                        model: ResidualModel | None = None) -> np.ndarray | None:
+    """Senaryo çıktısına eğitilmiş LightGBM artık düzeltmesini uygular."""
+    mdl = model or load_default_model()
+    if mdl is None or mdl.backbone not in df:
+        return None
+    if len(df) == 0:
+        return np.empty(0, dtype=float)
+    work = df.copy()
+    if "mag" not in work:
+        work["mag"] = float(mag)
+    if "ev_depth_km" not in work:
+        work["ev_depth_km"] = float(depth_km)
+    return mdl.predict(work)
 
 
 def rmse(r):

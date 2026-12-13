@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import json
+import math
+import numbers
 import re
 from pathlib import Path
 
@@ -109,7 +111,7 @@ def load_shakemap_stations(path, networks: tuple[str, ...] | None = None) -> pd.
     name == 'pgv') en büyüğünden okunur. ``networks`` verilirse yalnızca o ağlar tutulur
     (ör. AFAD için ('TK',)).
     """
-    gj = json.loads(Path(path).read_text())
+    gj = json.loads(Path(path).read_text(encoding="utf-8"))
     rows = []
     for f in gj.get("features", []):
         p = f.get("properties", {})
@@ -124,20 +126,27 @@ def load_shakemap_stations(path, networks: tuple[str, ...] | None = None) -> pd.
         if networks and net not in networks:
             continue
         pgv = p.get("pgv")
-        if not isinstance(pgv, (int, float)):
-            vals = [a.get("value") for ch in p.get("channels", []) for a in ch.get("amplitudes", [])
-                    if str(a.get("name", "")).lower() == "pgv" and isinstance(a.get("value"), (int, float))
+        if not (isinstance(pgv, numbers.Real) and not isinstance(pgv, bool) and math.isfinite(float(pgv))):
+            vals = [float(a["value"]) for ch in p.get("channels", []) for a in ch.get("amplitudes", [])
+                    if str(a.get("name", "")).lower() == "pgv"
+                    and isinstance(a.get("value"), numbers.Real) and not isinstance(a.get("value"), bool)
+                    and math.isfinite(float(a["value"]))
                     and str(a.get("flag", "0")) == "0" and not str(ch.get("name", "")).upper().endswith("Z")]
             pgv = max(vals) if vals else None
-        if pgv is None or pgv <= 0:
+        if pgv is None or not math.isfinite(float(pgv)) or float(pgv) <= 0:
             continue
-        lon, lat = f["geometry"]["coordinates"][:2]
+        coords = (f.get("geometry") or {}).get("coordinates")
+        if not coords or len(coords) < 2:
+            continue
+        lon, lat = coords[:2]
         vs30 = p.get("vs30")
+        valid_vs30 = isinstance(vs30, numbers.Real) and not isinstance(vs30, bool) and math.isfinite(float(vs30))
         rows.append(dict(station=p.get("code", p.get("id")), network=net, lat=lat, lon=lon, pgv_cms=float(pgv),
-                         vs30=float(vs30) if isinstance(vs30, (int, float)) else np.nan))
+                         vs30=float(vs30) if valid_vs30 else np.nan))
+    if not rows:
+        return pd.DataFrame(columns=["station", "network", "lat", "lon", "pgv_cms", "vs30",
+                                     "source", "obs_mmi", "obs_mmi_ba14", "obs_type"])
     df = pd.DataFrame(rows)
-    if df.empty:
-        return df
     df["source"] = "ShakeMap istasyon"
     return _instrumental(df)
 
@@ -156,6 +165,9 @@ def load_field_map(path, scale: str = "MMI") -> pd.DataFrame:
     """Saha araştırması şiddet noktaları (ör. Albayrak vd. 2024 sayısallaştırması): lat, lon, mmi."""
     df = pd.read_csv(path)
     c = _find(list(df.columns), r"mmi", r"intensity", r"ems98?", r"i")
+    missing = {"lat", "lon"} - set(df.columns)
+    if missing or c is None:
+        raise ValueError(f"Saha haritası CSV'sinde lat/lon veya şiddet sütunu bulunamadı: {list(df.columns)}")
     out = pd.DataFrame({"lat": df["lat"], "lon": df["lon"], "obs_mmi": pd.to_numeric(df[c], errors="coerce")})
     out["obs_type"], out["source"] = "saha", f"saha haritası ({scale})"
     return out.dropna()
@@ -169,19 +181,35 @@ def vs30_from_stationlist(df: pd.DataFrame, path, max_km: float = 7.0) -> pd.Dat
     """
     from .coords import haversine_km
 
-    gj = json.loads(Path(path).read_text())
-    pts = np.array([(f["geometry"]["coordinates"][1], f["geometry"]["coordinates"][0], f["properties"]["vs30"])
-                    for f in gj.get("features", []) if isinstance(f["properties"].get("vs30"), (int, float))])
+    gj = json.loads(Path(path).read_text(encoding="utf-8"))
+    pts_list = []
+    for f in gj.get("features", []):
+        props = f.get("properties") or {}
+        coords = (f.get("geometry") or {}).get("coordinates")
+        if coords and len(coords) >= 2 and isinstance(props.get("vs30"), (int, float)):
+            pts_list.append((coords[1], coords[0], props["vs30"]))
+    pts = np.array(pts_list, dtype=float) if pts_list else np.empty((0, 3), dtype=float)
     df = df.copy()
     if "vs30" not in df:
         df["vs30"] = np.nan
     df["vs30_source"] = np.where(df["vs30"].notna(), "gözlem", "")
     if len(pts) == 0:
         return df
-    for i in np.where(df["vs30"].isna())[0]:
-        d = haversine_km(df.lat.iloc[i], df.lon.iloc[i], pts[:, 0], pts[:, 1])
-        j = int(np.argmin(d))
-        if d[j] <= max_km:
-            df.iloc[i, df.columns.get_loc("vs30")] = pts[j, 2]
-            df.iloc[i, df.columns.get_loc("vs30_source")] = "ShakeMap (en yakın komşu)"
+    na_idx = np.where(df["vs30"].isna())[0]
+    if na_idx.size == 0:
+        return df
+    vs_col = df.columns.get_loc("vs30")
+    src_col = df.columns.get_loc("vs30_source")
+    lat_arr = df["lat"].to_numpy(float)
+    lon_arr = df["lon"].to_numpy(float)
+    for start in range(0, len(na_idx), 500):
+        chunk = na_idx[start:start + 500]
+        d = haversine_km(lat_arr[chunk, None], lon_arr[chunk, None], pts[None, :, 0], pts[None, :, 1])
+        j = np.argmin(d, axis=1)
+        min_d = d[np.arange(len(chunk)), j]
+        matched = min_d <= max_km
+        if np.any(matched):
+            hit_rows = chunk[matched]
+            df.iloc[hit_rows, vs_col] = pts[j[matched], 2]
+            df.iloc[hit_rows, src_col] = "ShakeMap (en yakın komşu)"
     return df

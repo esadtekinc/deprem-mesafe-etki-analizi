@@ -4,4 +4,4 @@ Bu paket *olmuş* bir depremin farklı noktalarda nasıl hissedildiğini tahmin 
 Gelecekteki depremlerin zamanını ya da büyüklüğünü tahmin ETMEZ.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
