@@ -6,3 +6,7 @@ deprem_haritasi.html
 .ipynb_checkpoints/
 data/raw/
 .venv/
+*.part
+.coverage
+htmlcov/
+.DS_Store

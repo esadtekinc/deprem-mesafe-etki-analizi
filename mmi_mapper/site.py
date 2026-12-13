@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+import functools
+import math
 import os
 import warnings
 from pathlib import Path
@@ -19,6 +21,7 @@ import numpy as np
 
 _DATA = Path(__file__).resolve().parent.parent / "data"
 RASTER_CANDIDATES = [_DATA / "vs30" / "vs30_turkey.tif", _DATA / "raw" / "global_vs30.grd", _DATA / "raw" / "global_vs30.tif"]
+_MAX_CACHED_BYTES = 64 * 1024 * 1024
 
 
 def _default_raster():
@@ -32,15 +35,87 @@ DEFAULT_RASTER = _default_raster()
 REFERENCE_VS30 = 760.0
 
 
+@functools.lru_cache(maxsize=2)
+def _load_raster_cached(resolved: Path, mtime_ns: int):
+    import rasterio
+
+    with rasterio.open(resolved) as src:
+        if src.transform.b != 0 or src.transform.d != 0:
+            return None
+        arr = src.read(1)
+        arr.flags.writeable = False
+        return arr, ~src.transform, src.nodata
+
+
+def _index_raster_array(arr: np.ndarray, inv_transform, nodata, lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
+    vals = np.full(lat.shape, np.nan, dtype=float)
+    finite = np.isfinite(lat) & np.isfinite(lon)
+    if not np.any(finite):
+        return vals
+    cols_f, rows_f = inv_transform * (lon[finite], lat[finite])
+    rows_f = np.floor(rows_f)
+    cols_f = np.floor(cols_f)
+    in_bounds = (
+        np.isfinite(rows_f) & np.isfinite(cols_f)
+        & (rows_f >= 0) & (rows_f < arr.shape[0])
+        & (cols_f >= 0) & (cols_f < arr.shape[1])
+    )
+    if not np.any(in_bounds):
+        return vals
+    f_idx = np.flatnonzero(finite)[in_bounds]
+    sub = arr[rows_f[in_bounds].astype(np.int64), cols_f[in_bounds].astype(np.int64)].astype(float)
+    if nodata is not None and not np.isnan(nodata):
+        sub[sub == nodata] = np.nan
+    sub[(sub <= 0) | ~np.isfinite(sub)] = np.nan
+    vals.ravel()[f_idx] = sub
+    return vals
+
+
 def sample_vs30_raster(lat, lon, path: str | os.PathLike = DEFAULT_RASTER) -> np.ndarray:
     """Rasterdan en yakın hücre değerini örnekler (rasterio gerekir)."""
     import rasterio
 
     lat = np.atleast_1d(np.asarray(lat, float))
     lon = np.atleast_1d(np.asarray(lon, float))
-    with rasterio.open(path) as src:
-        vals = np.array([v[0] for v in src.sample(zip(lon, lat))], dtype=float)
-        if src.nodata is not None:
+    if lat.size == 0:
+        return np.empty(0, dtype=float)
+    resolved = Path(path).resolve()
+    st = resolved.stat()
+    if st.st_size <= _MAX_CACHED_BYTES:
+        cached = _load_raster_cached(resolved, st.st_mtime_ns)
+        if cached is not None:
+            arr, inv_tr, nodata = cached
+            return _index_raster_array(arr, inv_tr, nodata, lat, lon)
+    with rasterio.open(resolved) as src:
+        if src.transform.b == 0 and src.transform.d == 0:
+            finite = np.isfinite(lat) & np.isfinite(lon)
+            if not np.any(finite):
+                return np.full(lat.shape, np.nan, dtype=float)
+            from rasterio.errors import WindowError
+            from rasterio.windows import Window, from_bounds
+
+            lo_f, la_f = lon[finite], lat[finite]
+            px, py = abs(src.transform.a), abs(src.transform.e)
+            win = from_bounds(
+                float(lo_f.min()) - px, float(la_f.min()) - py,
+                float(lo_f.max()) + px, float(la_f.max()) + py,
+                src.transform,
+            )
+            try:
+                win = win.intersection(Window(0, 0, src.width, src.height))
+            except WindowError:
+                return np.full(lat.shape, np.nan, dtype=float)
+            col_off = max(int(math.floor(win.col_off)), 0)
+            row_off = max(int(math.floor(win.row_off)), 0)
+            col_end = min(int(math.ceil(win.col_off + win.width)), src.width)
+            row_end = min(int(math.ceil(win.row_off + win.height)), src.height)
+            if col_end <= col_off or row_end <= row_off:
+                return np.full(lat.shape, np.nan, dtype=float)
+            int_win = Window(col_off, row_off, col_end - col_off, row_end - row_off)
+            arr = src.read(1, window=int_win)
+            return _index_raster_array(arr, ~src.window_transform(int_win), src.nodata, lat, lon)
+        vals = np.array([v[0] for v in src.sample(zip(lon.ravel(), lat.ravel()))], dtype=float).reshape(lat.shape)
+        if src.nodata is not None and not np.isnan(src.nodata):
             vals[vals == src.nodata] = np.nan
     vals[(vals <= 0) | ~np.isfinite(vals)] = np.nan
     return vals
@@ -50,6 +125,12 @@ def assign_vs30(lat, lon, raster: str | os.PathLike | None = DEFAULT_RASTER, fal
                 given=None) -> tuple[np.ndarray, str]:
     """Her noktaya Vs30 atar. (vs30, kaynak etiketi) döndürür."""
     n = np.atleast_1d(lat).size
+    if n == 0:
+        if given is not None:
+            return np.empty(0, dtype=float), "kullanıcı"
+        if raster is not None and Path(raster).exists():
+            return np.empty(0, dtype=float), "USGS Vs30 rasteri"
+        return np.empty(0, dtype=float), f"sabit {fallback:.0f} m/s"
     if given is not None:
         v = np.broadcast_to(np.asarray(given, float), (n,)).copy()
         return v, "kullanıcı"

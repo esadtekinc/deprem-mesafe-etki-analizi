@@ -17,13 +17,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import shutil
 import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 RAW = Path(__file__).resolve().parent.parent / "data" / "raw"
 VS30_URL = "https://apps.usgs.gov/shakemap_geodata/vs30/global_vs30.grd"  # https://earthquake.usgs.gov/data/vs30/
 COMCAT = "https://earthquake.usgs.gov/fdsnws/event/1/query?eventid={eid}&format=geojson"
+ALLOWED_HOSTS = {"earthquake.usgs.gov", "apps.usgs.gov"}
+_EVENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,40}$")
 WANTED = {
     "dyfi": ["cdi_geo_1km.txt", "cdi_geo.txt", "cdi_zip.txt"],
     "shakemap": ["stationlist.json", "rupture.json"],
@@ -31,16 +36,34 @@ WANTED = {
 }
 
 
+def validate_event_id(event_id: str) -> str:
+    if not isinstance(event_id, str) or not _EVENT_ID_RE.fullmatch(event_id):
+        raise ValueError(f"Geçersiz USGS olay kimliği: {event_id!r}")
+    return event_id
+
+
+def validate_https_url(url: str, allowed_hosts=ALLOWED_HOSTS) -> str:
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or not host or (host not in allowed_hosts and not host.endswith(".usgs.gov")):
+        raise ValueError(f"Güvenli olmayan veya izin verilmeyen URL: {url!r}")
+    return url
+
+
 def _get(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=120) as r:  # noqa: S310 (sabit USGS alan adı)
+    validate_https_url(url)
+    with urllib.request.urlopen(url, timeout=120) as r:  # noqa: S310 (doğrulanmış USGS HTTPS adresi)
         return r.read()
 
 
 def download_usgs(event_id: str) -> list[Path]:
+    validate_event_id(event_id)
+    out_dir = (RAW / event_id).resolve()
+    if not out_dir.is_relative_to(RAW.resolve()):
+        raise ValueError(f"Geçersiz hedef dizin: {event_id!r}")
     detail = json.loads(_get(COMCAT.format(eid=event_id)))
-    out_dir = RAW / event_id
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "detail.json").write_text(json.dumps(detail))
+    (out_dir / "detail.json").write_text(json.dumps(detail), encoding="utf-8")
     saved = []
     products = detail["properties"].get("products", {})
     for ptype, suffixes in WANTED.items():
@@ -60,10 +83,21 @@ def download_usgs(event_id: str) -> list[Path]:
 
 
 def download_vs30(url: str) -> Path:
+    validate_https_url(url)
     RAW.mkdir(parents=True, exist_ok=True)
-    target = RAW / Path(url).name
+    name = Path(urllib.parse.urlparse(url).path).name or "global_vs30.grd"
+    target = (RAW / name).resolve()
+    if not target.is_relative_to(RAW.resolve()):
+        raise ValueError(f"Geçersiz dosya adı: {name!r}")
     print(f"İndiriliyor: {url}")
-    urllib.request.urlretrieve(url, target)  # noqa: S310
+    tmp = target.with_suffix(target.suffix + ".part")
+    try:
+        with urllib.request.urlopen(url, timeout=120) as resp, tmp.open("wb") as out:  # noqa: S310
+            shutil.copyfileobj(resp, out)
+        tmp.replace(target)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
     return target
 
 
@@ -81,6 +115,8 @@ def main(argv=None):
             download_usgs(a.event_id)
         else:
             download_vs30(a.url)
+    except ValueError as e:
+        sys.exit(f"Geçersiz girdi: {e}")
     except OSError as e:
         sys.exit(f"İndirme başarısız: {e}")
 

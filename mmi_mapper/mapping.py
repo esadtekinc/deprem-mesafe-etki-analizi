@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import base64
+from html import escape
 import io
 
 import folium
 import numpy as np
+import pandas as pd
 
 from .scale import describe, to_roman
 
@@ -20,9 +22,10 @@ def _rupture_layer(rup, name="Fay (sonlu kaynak)"):
     if rup is not None and rup.is_finite:
         for ring in rup.outline_lonlat():
             folium.Polygon(ring, color="#7a0019", weight=1, fill=True, fill_opacity=0.15).add_to(fg)
+        src_esc = escape(str(rup.source))
         for seg in rup.trace_lonlat():
             folium.PolyLine([(la, lo) for lo, la in seg], color="#7a0019", weight=4,
-                            tooltip=f"{rup.source} · L={rup.length:.0f} km").add_to(fg)
+                            tooltip=f"{src_esc} · L={rup.length:.0f} km").add_to(fg)
     return fg
 
 
@@ -37,13 +40,14 @@ def scenario_map(event, df, rup=None, model="allen2012_rrup") -> folium.Map:
     for i, r in df.reset_index(drop=True).iterrows():
         mmi = float(r[col])
         label, color = describe(mmi)
-        rows = "".join(f"<tr><td>{k}</td><td>{r[k]:.2f}</td></tr>" for k in
-                       ("allen2012_rrup", "bayrak2019", "kale2015_wgrw12", "lt_p16", "lt_p50", "lt_p84") if k in r)
+        rows = "".join(f"<tr><td>{escape(str(k))}</td><td>{r[k]:.2f}</td></tr>" for k in
+                       ("allen2012_rrup", "bayrak2019", "kale2015_wgrw12", "lt_p16", "lt_p50", "lt_p84", "hybrid_ml")
+                       if k in r)
         html = (f"<b>Konum {i + 1}</b><br>Repi {r.repi:.1f} km · Rrup {r.rrup:.1f} km · Vs30 {r.vs30:.0f}"
                 f"<table>{rows}</table>")
         folium.CircleMarker([r.lat, r.lon], radius=8, color="#333", weight=1, fill=True, fill_color=color,
                             fill_opacity=0.9, popup=folium.Popup(html, max_width=280),
-                            tooltip=f"Konum {i + 1}: MMI {to_roman(mmi)} ({label})").add_to(fg)
+                            tooltip=f"Konum {i + 1}: MMI {to_roman(mmi)} ({escape(label)})").add_to(fg)
     fg.add_to(m)
     folium.LayerControl().add_to(m)
     return m
@@ -86,18 +90,25 @@ def layered_map(event, grid_df, rup=None, observations=None, places=None) -> fol
               ("Belirsizlik σ (MMI)", "lt_sd", colormaps["viridis"], 0.6, 1.4, False),
               ("P(MMI ≥ VII)", "p_ge_7", colormaps["magma_r"], 0, 1, False),
               ("P(MMI ≥ VIII)", "p_ge_8", colormaps["magma_r"], 0, 1, False)]
+    if "hybrid_ml" in grid_df:
+        layers.append(("Hibrit ML (Kale 2015 + LightGBM)", "hybrid_ml", mmi_cmap, 0.5, 10.5, False))
     for name, col, cmap, vmin, vmax, show in layers:
         _png_overlay(grid_df[col].to_numpy().reshape(ny, nx), cmap, vmin, vmax, bounds, name, show=show).add_to(m)
 
     _rupture_layer(rup).add_to(m)
-    folium.Marker([event.lat, event.lon], tooltip=f"Episantr · Mw {event.mag} · {event.event_id}",
+    folium.Marker([event.lat, event.lon], tooltip=f"Episantr · Mw {event.mag} · {escape(str(event.event_id))}",
                   icon=folium.Icon(color="red", icon="info-sign")).add_to(m)
 
     if observations is not None and len(observations):
         fg = folium.FeatureGroup(name="İstasyon / DYFI gözlemleri")
         for _, r in observations.iterrows():
             _, color = describe(r.obs_mmi)
-            tip = f"{r.get('source', '')} {r.get('station', '')}: gözlem MMI {r.obs_mmi:.1f}"
+            src_raw = r.get("source")
+            sta_raw = r.get("station")
+            src_txt = "" if pd.isna(src_raw) else escape(str(src_raw))
+            sta_txt = "" if pd.isna(sta_raw) else escape(str(sta_raw))
+            prefix = " ".join(p for p in (src_txt, sta_txt) if p)
+            tip = f"{prefix}: gözlem MMI {r.obs_mmi:.1f}" if prefix else f"gözlem MMI {r.obs_mmi:.1f}"
             if "lt_p50" in r and np.isfinite(r.get("lt_p50", np.nan)):
                 tip += f" · tahmin {r.lt_p50:.1f}"
             folium.RegularPolygonMarker([r.lat, r.lon], number_of_sides=3, radius=7, color="#000", weight=1,
@@ -107,9 +118,10 @@ def layered_map(event, grid_df, rup=None, observations=None, places=None) -> fol
     if places is not None and len(places):
         fg = folium.FeatureGroup(name="Yerleşimler (nüfus)", show=False)
         for _, r in places.iterrows():
+            name_txt = escape(str(r["name"])) if pd.notna(r.get("name")) else ""
             folium.CircleMarker([r.lat, r.lon], radius=float(np.clip(np.sqrt(r.population) / 120, 2, 12)),
                                 color="#222", weight=1, fill=True, fill_color=describe(r.lt_p50)[1], fill_opacity=0.9,
-                                tooltip=f"{r['name']}: {int(r.population):,} kişi · MMI {r.lt_p16:.1f}/"
+                                tooltip=f"{name_txt}: {int(r.population):,} kişi · MMI {r.lt_p16:.1f}/"
                                         f"{r.lt_p50:.1f}/{r.lt_p84:.1f} · P(≥VIII) {r.p_ge_8:.0%}").add_to(fg)
         fg.add_to(m)
 

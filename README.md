@@ -43,8 +43,8 @@ Aracı Türkiye ve çevresindeki altı büyük depremde (Kahramanmaraş 2023 ×2
 | Eski formül (doğrulanmamış) | −2,01 | 2,29 |
 | Allen 2012 · Rrup | −0,17 | 0,95 |
 | Bayrak 2019 · R3 | −0,48 | 1,21 |
-| Kale 2015 → WGRW12 | +0,01 | 0,99 |
-| Mantık ağacı | −0,11 | 0,93 |
+| Kale 2015 → WGRW12 | +0,06 | 0,98 |
+| Mantık ağacı | −0,06 | 0,91 |
 
 Sapma gözlem eksi tahmin; negatif değer modelin fazla tahmin ettiğini gösteriyor. Sade bir dille söylersem: tahminler ortalama yaklaşık bir şiddet derecesi sapıyor. Gözlemlerin %72'sinde hata bir dereceden az, %88'inde tahmin edilen derece ya tam isabet ya da bir derece komşusu; hatanın iki dereceyi aştığı durumlar %3. Verilen olasılıklar da kalibre görünüyor: "VII'yi aşma olasılığı %80" denen yerlerde gerçekten yaklaşık %80 oranında VII ve üstü görülmüş.
 
@@ -82,11 +82,12 @@ mmi-mapper                                      # etkileşimli; python -m mmi_ma
 mmi-mapper --mag 7.8 --lat 37.2256 --lon 37.0143 --depth 10 \
        --site 37.5753,36.9228 --site 36.2023,36.1613 --vs30 400
 mmi-mapper --event us6000jllz --site 37.5753,36.9228
-streamlit run app/streamlit_app.py              # arayüz
+mmi-mapper --event us6000jllz --site 37.5753,36.9228 --include-ml  # hibrit ML tahminiyle
+streamlit run app/streamlit_app.py              # etkileşimli web arayüzü
 jupyter lab notebooks/kahramanmaras_demo.ipynb  # demo not defteri
 python scripts/run_benchmark.py                 # results/ tabloları ve grafikleri
 python scripts/train_residual_model.py          # LightGBM + SHAP
-pytest -q                                       # 31 test
+pytest -q                                       # 61 test
 ```
 
 Altı depremin USGS gözlemleri, fayları ve Türkiye Vs30 rasteri repoda hazır, benchmark için ek indirme gerekmiyor. Ek veri indirmek için `scripts/download_data.py` kullanılabilir. CI, Python 3.11, 3.12 ve 3.13'te çalışıyor.

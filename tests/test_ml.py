@@ -30,3 +30,25 @@ def test_hybrid_beats_backbone_and_is_monotonic(tmp_path):
     m.save(tmp_path / "m.txt")
     m2 = ml.ResidualModel.load(tmp_path / "m.txt")
     np.testing.assert_allclose(m.correction(d.head(20)), m2.correction(d.head(20)), atol=1e-6)
+
+
+def test_ml_unfitted_raises_and_load_save_roundtrip(tmp_path):
+    empty = ml.ResidualModel()
+    d = _synthetic(n=20)
+    with pytest.raises(RuntimeError):
+        empty.correction(d)
+    with pytest.raises(RuntimeError):
+        empty.save(tmp_path / "nope.txt")
+
+    fitted = ml.ResidualModel().fit(_synthetic(n=120))
+    p1 = tmp_path / "m1.txt"
+    p2 = tmp_path / "m2.txt"
+    fitted.save(p1)
+    loaded = ml.ResidualModel.load(p1)
+    loaded.save(p2)
+    reloaded = ml.ResidualModel.load(p2)
+    np.testing.assert_allclose(loaded.predict(d), reloaded.predict(d), atol=1e-6)
+
+    preds = ml.predict_scenario_ml(d.drop(columns=["mag", "ev_depth_km"]), mag=6.5, depth_km=10.0, model=loaded)
+    assert preds is not None and preds.shape == (len(d),) and np.all(np.isfinite(preds))
+    assert ml.load_default_model() is not None

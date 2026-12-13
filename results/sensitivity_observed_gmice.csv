@@ -1,12 +1,12 @@
 küme,model,gözlem_GMICE,N,sapma,RMSE
 Altı deprem (enstrümantal),Allen 2012 · Rrup,WGRW12,550,0.097,0.850
 Altı deprem (enstrümantal),Allen 2012 · Rrup,Bilal & Askan,550,0.342,1.600
-Altı deprem (enstrümantal),Kale 2015 → WGRW12,WGRW12,550,0.338,0.921
-Altı deprem (enstrümantal),Kale 2015 → WGRW12,Bilal & Askan,550,0.583,1.731
-Altı deprem (enstrümantal),Kale 2015 → Bilal & Askan 2014,WGRW12,550,0.119,1.103
-Altı deprem (enstrümantal),Kale 2015 → Bilal & Askan 2014,Bilal & Askan,550,0.364,1.396
-Altı deprem (enstrümantal),Mantık ağacı (ortalama),WGRW12,550,0.177,0.863
-Altı deprem (enstrümantal),Mantık ağacı (ortalama),Bilal & Askan,550,0.422,1.563
+Altı deprem (enstrümantal),Kale 2015 → WGRW12,WGRW12,550,0.361,0.919
+Altı deprem (enstrümantal),Kale 2015 → WGRW12,Bilal & Askan,550,0.606,1.720
+Altı deprem (enstrümantal),Kale 2015 → Bilal & Askan 2014,WGRW12,550,0.180,1.136
+Altı deprem (enstrümantal),Kale 2015 → Bilal & Askan 2014,Bilal & Askan,550,0.425,1.384
+Altı deprem (enstrümantal),Mantık ağacı (ortalama),WGRW12,550,0.199,0.862
+Altı deprem (enstrümantal),Mantık ağacı (ortalama),Bilal & Askan,550,0.444,1.550
 KOERI Mw ≥ 6,Allen 2012 · Rrup,WGRW12,54,-0.566,0.891
 KOERI Mw ≥ 6,Allen 2012 · Rrup,Bilal & Askan,54,-1.084,1.916
 KOERI Mw ≥ 6,Kale 2015 → WGRW12,WGRW12,54,-0.170,0.690

@@ -36,3 +36,38 @@ def test_cli_noninteractive(tmp_path):
     main(["--mag", "6.0", "--lat", "38.4", "--lon", "39.1", "--site", "38.67,39.22", "--vs30", "400",
           "--html", str(out), "--no-browser"])
     assert out.exists()
+
+
+def test_exposure_empty_offshore_does_not_crash():
+    pytest.importorskip("geonamescache")
+    from mmi_mapper.exposure import exposure
+
+    table, places, rup = exposure(Event(6.0, 33.5, 28.7, 10.0), half_width_deg=0.4)
+    assert table.Medyan.sum() == 0.0
+    assert places.empty
+    assert not rup.is_finite
+
+
+def test_raster_points_with_geotiff_and_empty_window(tmp_path):
+    import rasterio
+    from rasterio.transform import from_origin
+    from mmi_mapper.exposure import raster_points
+
+    tif = tmp_path / "pop.tif"
+    data = np.array([[100.0, 0.0], [250.0, -9999.0]], dtype=np.float32)
+    with rasterio.open(
+        tif, "w", driver="GTiff", height=2, width=2, count=1, dtype="float32",
+        crs="EPSG:4326", transform=from_origin(37.0, 38.0, 0.1, 0.1), nodata=-9999.0,
+    ) as dst:
+        dst.write(data, 1)
+
+    pts = raster_points(tif, (37.8, 38.0), (37.0, 37.2))
+    assert len(pts) == 2
+    assert pts["population"].sum() == pytest.approx(350.0)
+    # Kısmi piksel penceresinde piksel merkezleri kaymamalı
+    sub = raster_points(tif, (37.82, 37.98), (37.02, 37.18))
+    assert len(sub) == 2
+    assert np.allclose(sorted(sub["lat"]), [37.85, 37.95], atol=1e-6)
+    assert np.allclose(sorted(sub["lon"]), [37.05, 37.05], atol=1e-6)
+    empty = raster_points(tif, (40.0, 41.0), (40.0, 41.0))
+    assert empty.empty

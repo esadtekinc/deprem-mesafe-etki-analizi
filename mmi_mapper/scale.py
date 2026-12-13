@@ -25,18 +25,30 @@ _CLASSES = [
 ]
 
 
+def _is_invalid(mmi) -> bool:
+    if mmi is None or isinstance(mmi, bool):
+        return True
+    try:
+        return not math.isfinite(float(mmi))
+    except (TypeError, ValueError):
+        return True
+
+
 def to_roman(mmi: float) -> str:
     """MMI değerini en yakın tam sayıya yuvarlayıp Roma rakamı döndürür."""
-    if mmi is None or (isinstance(mmi, float) and math.isnan(mmi)):
+    if _is_invalid(mmi):
         return "-"
-    i = int(min(max(round(mmi), 1), 12))
+    i = int(min(max(round(float(mmi)), 1), 12))
     return ROMAN[i - 1]
 
 
 def describe(mmi: float) -> tuple[str, str]:
     """(açıklama, renk) döndürür."""
+    if _is_invalid(mmi):
+        return ("Belirsiz", "#cccccc")
+    val = float(mmi)
     label, color = _CLASSES[0][1], _CLASSES[0][2]
     for lo, lab, col in _CLASSES:
-        if mmi >= lo:
+        if val >= lo:
             label, color = lab, col
     return label, color

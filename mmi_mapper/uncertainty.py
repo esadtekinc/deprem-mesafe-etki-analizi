@@ -41,6 +41,8 @@ class LogicTree:
         if finite and "bayrak2019" in w:
             w["bayrak2019"] = min(w["bayrak2019"], self.finite_fault_bayrak_weight)
         s = sum(w.values())
+        if s <= 0:
+            raise ValueError("Mantık ağacında en az bir dalın ağırlığı sıfırdan büyük olmalı.")
         return {k: v / s for k, v in w.items()}
 
 
@@ -59,6 +61,8 @@ def mixture_cdf(x, mus, sds, ws):
 
 def mixture_quantile(p: float, mus, sds, ws, tol=1e-4):
     """Karışım dağılımının p-çeyreği (vektörel ikiye bölme)."""
+    if not mus or np.asarray(mus[0]).size == 0:
+        return np.empty(0, dtype=float)
     lo = np.min([m - 6 * s for m, s in zip(mus, sds)], axis=0)
     hi = np.max([m + 6 * s for m, s in zip(mus, sds)], axis=0)
     for _ in range(60):
@@ -79,10 +83,23 @@ def add_uncertainty(df: pd.DataFrame, tree: LogicTree | None = None, finite: boo
     ``p_ge_7``, ``p_ge_8`` (mantık ağacı).
     """
     tree = tree or LogicTree()
-    w = {k: v for k, v in tree.effective(finite).items() if k in df}
+    w = {k: v for k, v in tree.effective(finite).items() if k in df and f"{k}_sd" in df}
     s = sum(w.values())
+    if not w or s <= 0:
+        raise ValueError("Veri çerçevesinde mantık ağacıyla eşleşen model sütunu bulunamadı.")
     w = {k: v / s for k, v in w.items()}
     out = df.copy()
+    if len(df) == 0:
+        for k in w:
+            out[f"{k}_p16"] = np.empty(0, dtype=float)
+            out[f"{k}_p84"] = np.empty(0, dtype=float)
+        for col in ("lt_mean", "lt_sd", "lt_p16", "lt_p50", "lt_p84"):
+            out[col] = np.empty(0, dtype=float)
+        for lev in levels:
+            out[f"p_ge_{lev}"] = np.empty(0, dtype=float)
+        out.attrs.update(df.attrs)
+        out.attrs["logic_tree_weights"] = w
+        return out
     for k in w:
         p16, p84 = normal_quantiles(df[k], df[f"{k}_sd"], (Q16, Q84))
         out[f"{k}_p16"], out[f"{k}_p84"] = p16, p84

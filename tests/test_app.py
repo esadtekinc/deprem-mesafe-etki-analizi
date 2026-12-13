@@ -58,6 +58,14 @@ def test_app_custom_scenario(app):
     assert any("gözlem yok" in i.value for i in app.info)
 
 
+def test_app_hybrid_ml_toggle(app):
+    app.sidebar.selectbox[0].select("Kahramanmaraş (Pazarcık) 2023 · Mw 7.8").run()
+    app.sidebar.checkbox[1].check().run()
+    assert not app.exception
+    app.sidebar.checkbox[1].uncheck().run()
+    assert not app.exception
+
+
 def test_cli_event_uses_usgs_fault(capsys):
     from mmi_mapper.cli import main
 

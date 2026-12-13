@@ -83,9 +83,9 @@ yalnızca 5–20 km'lik tek parçadır).
 | Allen 2012 · Rhyp | 1324 | -0.28 | 1.05 | 0.87 |
 | Allen 2012 · Rrup | 1324 | -0.17 | 0.95 | 0.78 |
 | Bayrak 2019 · R3 | 1324 | -0.48 | 1.21 | 0.99 |
-| Kale 2015 → WGRW12 | 1324 | +0.01 | 0.99 | 0.80 |
-| Kale 2015 → Bilal & Askan 2014 | 1324 | -0.11 | 1.07 | 0.82 |
-| Mantık ağacı (ortalama) | 1324 | -0.11 | 0.93 | 0.75 |
+| Kale 2015 → WGRW12 | 1324 | +0.06 | 0.98 | 0.79 |
+| Kale 2015 → Bilal & Askan 2014 | 1324 | +0.01 | 1.08 | 0.84 |
+| Mantık ağacı (ortalama) | 1324 | -0.06 | 0.91 | 0.74 |
 
 ### Deprem bazında RMSE
 
@@ -94,7 +94,7 @@ yalnızca 5–20 km'lik tek parçadır).
 | Kahramanmaraş (Pazarcık) 2023 | 447 | 2.09 | 0.86 | 1.05 | 0.98 | 0.85 |
 | Kahramanmaraş (Elbistan) 2023 | 136 | 1.99 | 0.95 | 0.87 | 1.16 | 0.99 |
 | Elazığ (Sivrice) 2020 | 39 | 1.53 | 0.79 | 0.77 | 0.82 | 0.92 |
-| Sisam / İzmir 2020 | 491 | 2.64 | 0.95 | 1.39 | 0.93 | 0.87 |
+| Sisam / İzmir 2020 | 491 | 2.64 | 0.95 | 1.39 | 0.90 | 0.83 |
 | Düzce 1999 | 86 | 2.06 | 1.18 | 1.21 | 1.11 | 1.21 |
 | Kocaeli (İzmit) 1999 | 125 | 2.08 | 1.11 | 1.40 | 1.05 | 1.12 |
 
@@ -105,18 +105,18 @@ yalnızca 5–20 km'lik tek parçadır).
 | DYFI | Eski formül (doğrulanmamış) | 327 | -2.18 | 2.42 |
 | DYFI | Allen 2012 · Rrup | 327 | -0.33 | 0.96 |
 | DYFI | Bayrak 2019 · R3 | 327 | -0.49 | 1.13 |
-| DYFI | Kale 2015 → WGRW12 | 327 | -0.21 | 1.04 |
-| DYFI | Mantık ağacı (ortalama) | 327 | -0.26 | 0.94 |
+| DYFI | Kale 2015 → WGRW12 | 327 | -0.18 | 1.04 |
+| DYFI | Mantık ağacı (ortalama) | 327 | -0.24 | 0.93 |
 | enstrümantal | Eski formül (doğrulanmamış) | 550 | -1.75 | 2.00 |
 | enstrümantal | Allen 2012 · Rrup | 550 | +0.10 | 0.85 |
 | enstrümantal | Bayrak 2019 · R3 | 550 | -0.08 | 1.06 |
-| enstrümantal | Kale 2015 → WGRW12 | 550 | +0.34 | 0.92 |
-| enstrümantal | Mantık ağacı (ortalama) | 550 | +0.18 | 0.86 |
+| enstrümantal | Kale 2015 → WGRW12 | 550 | +0.36 | 0.92 |
+| enstrümantal | Mantık ağacı (ortalama) | 550 | +0.20 | 0.86 |
 | makrosismik | Eski formül (doğrulanmamış) | 447 | -2.21 | 2.50 |
 | makrosismik | Allen 2012 · Rrup | 447 | -0.37 | 1.05 |
 | makrosismik | Bayrak 2019 · R3 | 447 | -0.96 | 1.42 |
-| makrosismik | Kale 2015 → WGRW12 | 447 | -0.24 | 1.03 |
-| makrosismik | Mantık ağacı (ortalama) | 447 | -0.35 | 0.99 |
+| makrosismik | Kale 2015 → WGRW12 | 447 | -0.14 | 1.02 |
+| makrosismik | Mantık ağacı (ortalama) | 447 | -0.26 | 0.96 |
 
 ### Kaynak geometrisi duyarlılığı (altı deprem)
 
@@ -129,8 +129,8 @@ yalnızca 5–20 km'lik tek parçadır).
 | GEM izi + Thingbaijam 2017 (otomatik) | Kale 2015 → WGRW12 | 1324 | +0.06 | 1.01 | 210 | 1.24 |
 | GEM izi + Thingbaijam 2017 (otomatik) | Mantık ağacı (ortalama) | 1324 | -0.06 | 0.95 | 210 | 1.24 |
 | USGS fayı (ShakeMap / FFM; yoksa GEM) | Allen 2012 · Rrup | 1324 | -0.17 | 0.95 | 210 | 1.18 |
-| USGS fayı (ShakeMap / FFM; yoksa GEM) | Kale 2015 → WGRW12 | 1324 | +0.01 | 0.99 | 210 | 1.18 |
-| USGS fayı (ShakeMap / FFM; yoksa GEM) | Mantık ağacı (ortalama) | 1324 | -0.11 | 0.93 | 210 | 1.17 |
+| USGS fayı (ShakeMap / FFM; yoksa GEM) | Kale 2015 → WGRW12 | 1324 | +0.06 | 0.98 | 210 | 1.19 |
+| USGS fayı (ShakeMap / FFM; yoksa GEM) | Mantık ağacı (ortalama) | 1324 | -0.06 | 0.91 | 210 | 1.17 |
 
 ![](residual_distance_six_events.png)
 
@@ -179,12 +179,12 @@ Bilal & Askan 2014 ile MMI'ya çevrildiğinde metrikler aşağıdaki gibi deği�
 |---|---|---|---|---|---|
 | Altı deprem (enstrümantal) | Allen 2012 · Rrup | WGRW12 | 550 | +0.10 | 0.85 |
 | Altı deprem (enstrümantal) | Allen 2012 · Rrup | Bilal & Askan | 550 | +0.34 | 1.60 |
-| Altı deprem (enstrümantal) | Kale 2015 → WGRW12 | WGRW12 | 550 | +0.34 | 0.92 |
-| Altı deprem (enstrümantal) | Kale 2015 → WGRW12 | Bilal & Askan | 550 | +0.58 | 1.73 |
-| Altı deprem (enstrümantal) | Kale 2015 → Bilal & Askan 2014 | WGRW12 | 550 | +0.12 | 1.10 |
-| Altı deprem (enstrümantal) | Kale 2015 → Bilal & Askan 2014 | Bilal & Askan | 550 | +0.36 | 1.40 |
-| Altı deprem (enstrümantal) | Mantık ağacı (ortalama) | WGRW12 | 550 | +0.18 | 0.86 |
-| Altı deprem (enstrümantal) | Mantık ağacı (ortalama) | Bilal & Askan | 550 | +0.42 | 1.56 |
+| Altı deprem (enstrümantal) | Kale 2015 → WGRW12 | WGRW12 | 550 | +0.36 | 0.92 |
+| Altı deprem (enstrümantal) | Kale 2015 → WGRW12 | Bilal & Askan | 550 | +0.61 | 1.72 |
+| Altı deprem (enstrümantal) | Kale 2015 → Bilal & Askan 2014 | WGRW12 | 550 | +0.18 | 1.14 |
+| Altı deprem (enstrümantal) | Kale 2015 → Bilal & Askan 2014 | Bilal & Askan | 550 | +0.43 | 1.38 |
+| Altı deprem (enstrümantal) | Mantık ağacı (ortalama) | WGRW12 | 550 | +0.20 | 0.86 |
+| Altı deprem (enstrümantal) | Mantık ağacı (ortalama) | Bilal & Askan | 550 | +0.44 | 1.55 |
 | KOERI Mw ≥ 6 | Allen 2012 · Rrup | WGRW12 | 54 | -0.57 | 0.89 |
 | KOERI Mw ≥ 6 | Allen 2012 · Rrup | Bilal & Askan | 54 | -1.08 | 1.92 |
 | KOERI Mw ≥ 6 | Kale 2015 → WGRW12 | WGRW12 | 54 | -0.17 | 0.69 |

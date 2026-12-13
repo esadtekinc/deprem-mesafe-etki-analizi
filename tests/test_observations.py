@@ -54,3 +54,42 @@ def test_ffm_depth_in_meters_autodetected(tmp_path):
         {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [ring]}}]}))
     r = rupture_from_geojson(7.0, 37.0, 37.0, 10.0, f)
     assert r.ztor == pytest.approx(1.0) and max(q[:, 2].max() for q in r.quads) == pytest.approx(6.0)
+
+
+def test_load_afad_csv_and_missing_cols(tmp_path):
+    good = tmp_path / "afad.csv"
+    good.write_text("station,lat,lon,pgv_cms\nS1,37.5,36.9,25.0\n", encoding="utf-8")
+    df = O.load_afad_csv(good)
+    assert len(df) == 1 and df.source.iloc[0] == "AFAD" and df.obs_mmi.iloc[0] > 6.0
+
+    bad = tmp_path / "bad_afad.csv"
+    bad.write_text("station,lat,lon\nS1,37.5,36.9\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        O.load_afad_csv(bad)
+
+
+def test_load_field_map_and_missing_cols(tmp_path):
+    good = tmp_path / "field.csv"
+    good.write_text("lat,lon,mmi\n37.1,36.8,8.0\n", encoding="utf-8")
+    df = O.load_field_map(good)
+    assert len(df) == 1 and df.obs_type.iloc[0] == "saha"
+
+    bad = tmp_path / "bad_field.csv"
+    bad.write_text("lat,lon,value\n37.1,36.8,8.0\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        O.load_field_map(bad)
+
+
+def test_vs30_from_stationlist_vectorized(tmp_path):
+    import pandas as pd
+
+    sl = tmp_path / "stationlist.json"
+    sl.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"geometry": {"type": "Point", "coordinates": [37.0, 37.0]}, "properties": {"vs30": 320.0}},
+        {"geometry": None, "properties": {"vs30": 500.0}},
+    ]}), encoding="utf-8")
+    df = pd.DataFrame({"lat": [37.01, 39.0, 37.0], "lon": [37.01, 39.0, 37.0], "vs30": [np.nan, np.nan, 600.0]})
+    out = O.vs30_from_stationlist(df, sl, max_km=7.0)
+    assert out["vs30"].iloc[0] == pytest.approx(320.0)
+    assert np.isnan(out["vs30"].iloc[1])
+    assert out["vs30"].iloc[2] == pytest.approx(600.0)
