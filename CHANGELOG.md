@@ -63,17 +63,4 @@ Bu dosya, proje üzerindeki `0.2.0` kod kalitesi, fiziksel doğruluk, performans
 Aşağıdaki özeti `Memreu/deprem-mesafe-etki-analizi` deposuna PR açarken doğrudan kullanabilirsiniz:
 
 ```markdown
-## Özet
-Bu PR; FFM kırılma geometrisi/rake hesaplamalarındaki fiziksel hataları düzeltir, vektörel `Vs30` ve `Rjb` hesaplamalarıyla harita ve arayüz performansını hızlandırır, CLI/Streamlit üzerinden isteğe bağlı hibrit ML tahminini (`--include-ml`) kullanıma sunar ve girdi/indirme güvenliği ile test kapsamını (31 → 61 test) güçlendirir.
 
-## Öne Çıkan Değişiklikler
-- **Kırılma ve FFM Fizik Düzeltmeleri (`mmi_mapper/rupture.py`)**: Kayma ağırlıklı dairesel ortalama `rake` çıkarımı (`_ffm_mean_rake`), `normalize_rake` (`[-180, 180]`), FFM toplam alan tabanlı `rup.width` düzeltmesi, saf Python `thingbaijam2017` ve Shapely 2.0 vektörel `Rupture.distances()`.
-- **Performans İyileştirmeleri (`site.py`, `exposure.py`, `app/streamlit_app.py`)**: Ters afin indekslemeli vektörel `sample_vs30_raster` (`13.231` noktada `708.0 ms → 1.1 ms`, `max_diff = 0.00e+00`), önbellekli GEM/GeoNames/olay yükleyicileri ve `@st.cache_data` ile `render_map_html` önbelleklemesi.
-- **Hibrit ML & Arayüz (`mmi_mapper/ml.py`, `mmi_mapper/cli.py`, `mmi_mapper/mapping.py`, `app/streamlit_app.py`)**: `--include-ml` CLI seçeneği, Streamlit `show_ml` katmanı, `html.escape()` XSS koruması ve katı CLI/koordinat aralık doğrulamaları.
-- **Güvenlik & ETL (`scripts/download_data.py`, `mmi_mapper/observations.py`, `scripts/make_figures.py`)**: `https://` + `*.usgs.gov` alan adı ve olay kimliği doğrulaması, atomik `.part` indirme, PGV `bool`/`NaN` koruması ve çakışan 4 KOERI istasyonunun (`CMRD`, `KHMN`, `KRTS`, `TUNC`) tekilleştirilmesi.
-- **Senkronizasyon & Testler (`results/`, `notebooks/`, `tests/`)**: 6 olaylık kıyaslama ve şekiller yeniden üretildi (Mantık ağacı `RMSE=0.915`, Sisam `us7000c7y0` `RMSE 0.871 → 0.828`); test sayısı 31'den 61'e çıkarıldı.
-
-## Doğrulama
-- `pytest -v`: `61 passed` (`13.38 sn`)
-- `python -m mmi_mapper --event us6000jllz --site 37.5753,36.9228 --include-ml --html "" --no-browser`: çıkış kodu `0`
-```
