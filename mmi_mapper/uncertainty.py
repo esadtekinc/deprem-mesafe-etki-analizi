@@ -5,8 +5,17 @@ makaleden; GMPE+GMICE zincirinde σ² = (dMMI/dlnPGV·σ_lnPGV)² + σ_GMICE²).
 
 Mantık ağacı, dalların ağırlıklı karışımıdır (epistemik + aleatorik belirsizlik):
     F(x) = Σ_i w_i · Φ((x − μ_i)/σ_i)
-%16 / %50 / %84 değerleri bu karışımın ters dağılım fonksiyonundan sayısal olarak bulunur.
-Aşma olasılığı literatür taramasındaki tanımla hesaplanır: P(MMI ≥ k) = Σ_i w_i·[1 − Φ((k − μ_i)/σ_i)].
+Geçersiz (``NaN`` / sonlu olmayan) bir dal satır bazında dışarıda bırakılır ve kalan geçerli
+dalların ağırlıkları toplamı 1 olacak biçimde yeniden normalize edilir.
+
+%16 / %50 / %84 değerleri bu karışımın ters dağılım fonksiyonundan sayısal olarak bulunur ve
+fiziksel MMI ölçeği ``[1.0, 10.0]`` içine kırpılır (``lt_mean``, ``lt_p16``, ``lt_p50``, ``lt_p84``).
+
+Sınıf aşma olasılıkları ``scale.py`` ve ``exposure.py`` (``PAGER_BINS``) sınıf sınırlarıyla
+tutarlıdır: tam sayı ``k`` MMI sınıfı ``[k − 0.5, k + 0.5)`` aralığına karşılık geldiğinden
+(ör. MMI VII = ``[6.5, 7.5)``, MMI VIII = ``[7.5, 8.5)``),
+    P(MMI sınıfı ≥ k) = P(MMI ≥ k − 0.5) = Σ_i w_i · [1 − Φ((k − 0.5 − μ_i)/σ_i)]
+biçiminde hesaplanır (``p_ge_7`` → 6.5, ``p_ge_8`` → 7.5).
 """
 
 from __future__ import annotations
@@ -18,6 +27,7 @@ import pandas as pd
 from scipy.stats import norm
 
 Q16, Q50, Q84 = 0.16, 0.50, 0.84
+MMI_MIN, MMI_MAX = 1.0, 10.0
 
 
 @dataclass
@@ -25,7 +35,9 @@ class LogicTree:
     """Model ağırlıkları. Toplamları 1'e normalize edilir.
 
     Varsayılan ağırlıkların gerekçesi (uzman yargısı; docs/logic_tree.md):
-    * allen2012_rrup 0.30 — küresel, sonlu fay uzaklığı kullanan, yayımlanmış σ'sı olan IPE.
+    * allen2012_rrup 0.30 — küresel, yayımlanmış σ'sı olan IPE. Sonlu fay senaryolarında
+      (``finite=True``) ``allen2012_rrup`` korunur; nokta kaynaklarda (``finite=False``)
+      otomatik olarak hiposantral sürüm ``allen2012_rhyp`` ile değiştirilir.
     * kale2015_wgrw12 0.30 — Türkiye GMPE'si + zemin (Vs30) + ShakeMap'in varsayılan GMICE'si.
     * kale2015_ba14 0.20 — Türkiye GMPE'si + Türkiye GMICE'si; σ_GMICE bir varsayım olduğu için daha düşük.
     * bayrak2019 0.20 — Türkiye IPE'si; ancak episantral uzaklık kullandığı için sonlu fay
@@ -38,6 +50,12 @@ class LogicTree:
 
     def effective(self, finite: bool) -> dict[str, float]:
         w = dict(self.weights)
+        if not finite and "allen2012_rrup" in w:
+            swapped: dict[str, float] = {}
+            for k, v in w.items():
+                target = "allen2012_rhyp" if k == "allen2012_rrup" else k
+                swapped[target] = swapped.get(target, 0.0) + v
+            w = swapped
         if finite and "bayrak2019" in w:
             w["bayrak2019"] = min(w["bayrak2019"], self.finite_fault_bayrak_weight)
         s = sum(w.values())
@@ -52,27 +70,59 @@ def normal_quantiles(mu, sd, qs=(Q16, Q50, Q84)):
 
 
 def exceedance(mu, sd, level: float):
+    """P(X ≥ level) = 1 − Φ((level − μ)/σ) sürekli aşma olasılığı."""
     return norm.sf((level - np.asarray(mu, float)) / np.asarray(sd, float))
 
 
+def _prepare_mixture(mus, sds, ws):
+    """Karışım dallarını hizalar, geçersiz (NaN / σ ≤ 0) girdileri maskeler ve ağırlıkları normalize eder."""
+    M = np.stack([np.asarray(m, dtype=float) for m in mus], axis=0)
+    S = np.stack([np.asarray(s, dtype=float) for s in sds], axis=0)
+    M, S = np.broadcast_arrays(M, S)
+    W_raw = np.asarray(ws, dtype=float)
+    if W_raw.ndim == 1:
+        W_raw = W_raw.reshape((W_raw.shape[0],) + (1,) * (M.ndim - 1))
+    W_raw = np.broadcast_to(W_raw, M.shape)
+    valid = np.isfinite(M) & np.isfinite(S) & (S > 0.0) & np.isfinite(W_raw) & (W_raw > 0.0)
+    W_eff = np.where(valid, W_raw, 0.0)
+    W_sum = W_eff.sum(axis=0)
+    has_valid = W_sum > 0.0
+    W = np.divide(W_eff, W_sum[None, ...], out=np.zeros_like(W_eff), where=has_valid[None, ...])
+    M_safe = np.where(valid, M, 0.0)
+    S_safe = np.where(valid, S, 1.0)
+    return M, S, valid, W, has_valid, M_safe, S_safe
+
+
 def mixture_cdf(x, mus, sds, ws):
-    return sum(w * norm.cdf((x - m) / s) for m, s, w in zip(mus, sds, ws))
+    _, _, _, W, has_valid, M_safe, S_safe = _prepare_mixture(mus, sds, ws)
+    x_arr = np.asarray(x, dtype=float)
+    cdf = np.sum(W * norm.cdf((x_arr[None, ...] - M_safe) / S_safe), axis=0)
+    return np.where(has_valid, cdf, np.nan)
 
 
-def mixture_quantile(p: float, mus, sds, ws, tol=1e-4):
-    """Karışım dağılımının p-çeyreği (vektörel ikiye bölme)."""
+def mixture_quantile(p: float, mus, sds, ws, tol=1e-4, clip: tuple[float, float] | None = (MMI_MIN, MMI_MAX)):
+    """Karışım dağılımının p-çeyreği (vektörel ikiye bölme; NaN dallar dışlanır, varsayılan [1, 10] kırpılır)."""
     if not mus or np.asarray(mus[0]).size == 0:
         return np.empty(0, dtype=float)
-    lo = np.min([m - 6 * s for m, s in zip(mus, sds)], axis=0)
-    hi = np.max([m + 6 * s for m, s in zip(mus, sds)], axis=0)
+    M, S, valid, W, has_valid, M_safe, S_safe = _prepare_mixture(mus, sds, ws)
+    if not np.any(has_valid):
+        return np.full(M.shape[1:], np.nan, dtype=float)
+    lo = np.where(valid, M - 6.0 * S, np.inf).min(axis=0)
+    hi = np.where(valid, M + 6.0 * S, -np.inf).max(axis=0)
+    lo = np.where(has_valid, lo, 0.0)
+    hi = np.where(has_valid, hi, 0.0)
     for _ in range(60):
         mid = 0.5 * (lo + hi)
-        below = mixture_cdf(mid, mus, sds, ws) < p
+        cdf = np.sum(W * norm.cdf((mid[None, ...] - M_safe) / S_safe), axis=0)
+        below = cdf < p
         lo = np.where(below, mid, lo)
         hi = np.where(below, hi, mid)
-        if np.max(hi - lo) < tol:
+        if float(np.max((hi - lo)[has_valid])) < tol:
             break
-    return 0.5 * (lo + hi)
+    res = 0.5 * (lo + hi)
+    if clip is not None:
+        res = np.clip(res, clip[0], clip[1])
+    return np.where(has_valid, res, np.nan)
 
 
 def add_uncertainty(df: pd.DataFrame, tree: LogicTree | None = None, finite: bool = False,
@@ -81,6 +131,13 @@ def add_uncertainty(df: pd.DataFrame, tree: LogicTree | None = None, finite: boo
 
     Eklenen sütunlar: ``<model>_p16/_p84``, ``lt_mean``, ``lt_sd``, ``lt_p16``, ``lt_p50``, ``lt_p84``,
     ``p_ge_7``, ``p_ge_8`` (mantık ağacı).
+
+    * ``lt_mean``, ``lt_p16``, ``lt_p50`` ve ``lt_p84`` fiziksel ``[1.0, 10.0]`` MMI aralığına kırpılır.
+    * Bir dal ``NaN`` (veya sonlu olmayan / ``σ ≤ 0``) döndürürse satır bazında dışarıda bırakılır ve
+      kalan geçerli dalların ağırlıkları yeniden 1'e normalize edilir.
+    * ``p_ge_<k>`` sütunları ``scale.py`` ve ``exposure.py`` (``PAGER_BINS``) sınıf alt sınırlarını
+      kullanır: ``p_ge_7 = P(MMI ≥ 6.5)`` (MMI VII = ``[6.5, 7.5)``) ve ``p_ge_8 = P(MMI ≥ 7.5)``
+      (MMI VIII = ``[7.5, 8.5)``); genel olarak eşik ``k − 0.5``tir.
     """
     tree = tree or LogicTree()
     w = {k: v for k, v in tree.effective(finite).items() if k in df and f"{k}_sd" in df}
@@ -103,16 +160,26 @@ def add_uncertainty(df: pd.DataFrame, tree: LogicTree | None = None, finite: boo
     for k in w:
         p16, p84 = normal_quantiles(df[k], df[f"{k}_sd"], (Q16, Q84))
         out[f"{k}_p16"], out[f"{k}_p84"] = p16, p84
-    mus = [df[k].to_numpy(float) for k in w]
-    sds = [df[f"{k}_sd"].to_numpy(float) for k in w]
-    ws = list(w.values())
-    mean = sum(wi * m for wi, m in zip(ws, mus))
-    var = sum(wi * (s_**2 + (m - mean) ** 2) for wi, m, s_ in zip(ws, mus, sds))
-    out["lt_mean"], out["lt_sd"] = mean, np.sqrt(var)
+    keys = list(w.keys())
+    mus = [df[k].to_numpy(float) for k in keys]
+    sds = [df[f"{k}_sd"].to_numpy(float) for k in keys]
+    ws = [w[k] for k in keys]
+    _, _, _, W, has_valid, M_safe, S_safe = _prepare_mixture(mus, sds, ws)
+    raw_mean = np.sum(W * M_safe, axis=0)
+    var = np.sum(W * (S_safe**2 + (M_safe - raw_mean) ** 2), axis=0)
+    out["lt_mean"] = np.where(has_valid, np.clip(raw_mean, MMI_MIN, MMI_MAX), np.nan)
+    out["lt_sd"] = np.where(has_valid, np.sqrt(np.maximum(var, 0.0)), np.nan)
     for q, name in ((Q16, "lt_p16"), (Q50, "lt_p50"), (Q84, "lt_p84")):
-        out[name] = mixture_quantile(q, mus, sds, ws)
+        out[name] = mixture_quantile(q, mus, sds, ws, clip=(MMI_MIN, MMI_MAX))
     for lev in levels:
-        out[f"p_ge_{lev}"] = sum(wi * exceedance(m, s_, lev) for wi, m, s_ in zip(ws, mus, sds))
+        thresh = float(lev) - 0.5
+        p_ge = np.sum(W * norm.sf((thresh - M_safe) / S_safe), axis=0)
+        out[f"p_ge_{lev}"] = np.where(has_valid, p_ge, np.nan)
+    if np.any(has_valid):
+        mean_w = W[:, has_valid].mean(axis=1)
+        eff_w = {k: float(wi) for k, wi in zip(keys, mean_w) if wi > 0.0}
+    else:
+        eff_w = {}
     out.attrs.update(df.attrs)
-    out.attrs["logic_tree_weights"] = w
+    out.attrs["logic_tree_weights"] = eff_w
     return out

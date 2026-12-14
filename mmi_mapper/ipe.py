@@ -2,7 +2,7 @@
 
 Her model, (medyan MMI, toplam sigma) çifti döndürür. Katsayılar hafızadan değil,
 aşağıda belirtilen birincil kaynaklardan alınmıştır; testler OpenQuake
-uygulamasıyla birebir eşleşmeyi doğrular (tests/test_ipe.py).
+uygulamasıyla birebir eşleşmeyi doğrular (tests/test_physics.py).
 
 Kaynaklar
 ---------
@@ -17,6 +17,7 @@ Kaynaklar
 
 from __future__ import annotations
 
+import math
 import warnings
 from dataclasses import dataclass
 
@@ -58,6 +59,7 @@ def allen2012_rhyp(mw: float, rhyp_km) -> tuple[np.ndarray, np.ndarray]:
     rm = c["m1"] + c["m2"] * np.exp(mw - 5.0)
     mean = c["c0"] + c["c1"] * mw + c["c2"] * np.log(np.sqrt(r**2 + rm**2))
     mean = mean + np.where(r > 50.0, c["c4"] * np.log(np.maximum(r, 50.0) / 50.0), 0.0)
+    mean = np.clip(mean, 1.0, 10.0)
     sigma = c["s1"] + c["s2"] / (1.0 + (r / c["s3"]) ** 2)
     return mean, sigma
 
@@ -96,6 +98,15 @@ def bayrak2019(mw: float, repi_km, depth_km: float, model: str = "R3") -> tuple[
     lo, hi = BAYRAK2019_VALID["mw"]
     if not lo <= mw <= hi:
         warnings.warn(f"Bayrak 2019: Mw={mw} geçerlilik aralığı dışında ({lo}–{hi}).", stacklevel=2)
+    h_lo, h_hi = BAYRAK2019_VALID["depth"]
+    if not (math.isfinite(h) and h_lo <= h <= h_hi):
+        warnings.warn(
+            f"Bayrak 2019: derinlik={h} km geçerlilik aralığı dışında ({h_lo}–{h_hi} km); NaN döndürülüyor.",
+            UserWarning,
+            stacklevel=2,
+        )
+        nan_arr = np.full(r.shape, np.nan, dtype=float)
+        return nan_arr, nan_arr.copy()
     if model == "R1":
         mean = k["a"] + k["b"] * mw + k["c"] * np.log10(r)
     elif model == "R2":

@@ -1,10 +1,13 @@
 geometri,model,N,sapma,RMSE,N_yakın,RMSE_yakın
-Nokta kaynak,Allen 2012 · Rrup,1324,0.148,1.101,210,1.705
-Nokta kaynak,Kale 2015 → WGRW12,1324,0.288,1.206,210,1.888
-Nokta kaynak,Mantık ağacı (ortalama),1324,0.105,1.069,210,1.592
-GEM izi + Thingbaijam 2017 (otomatik),Allen 2012 · Rrup,1324,-0.160,0.981,210,1.253
-GEM izi + Thingbaijam 2017 (otomatik),Kale 2015 → WGRW12,1324,0.060,1.012,210,1.243
-GEM izi + Thingbaijam 2017 (otomatik),Mantık ağacı (ortalama),1324,-0.058,0.952,210,1.245
-USGS fayı (ShakeMap / FFM; yoksa GEM),Allen 2012 · Rrup,1324,-0.165,0.949,210,1.183
-USGS fayı (ShakeMap / FFM; yoksa GEM),Kale 2015 → WGRW12,1324,0.056,0.983,210,1.192
-USGS fayı (ShakeMap / FFM; yoksa GEM),Mantık ağacı (ortalama),1324,-0.065,0.915,210,1.168
+Nokta kaynak,Allen 2012 · Rrup,1324,0.148,1.101,213,1.695
+Nokta kaynak,Kale 2015 → WGRW12,1324,0.288,1.206,213,1.877
+Nokta kaynak,Mantık ağacı (ortalama),1324,-0.024,1.041,213,1.499
+Nokta kaynak,Mantık ağacı (medyan),1324,-0.030,1.042,213,1.496
+GEM izi + Thingbaijam 2017 (otomatik),Allen 2012 · Rrup,1324,-0.160,0.981,213,1.248
+GEM izi + Thingbaijam 2017 (otomatik),Kale 2015 → WGRW12,1324,0.060,1.012,213,1.242
+GEM izi + Thingbaijam 2017 (otomatik),Mantık ağacı (ortalama),1324,-0.058,0.952,213,1.239
+GEM izi + Thingbaijam 2017 (otomatik),Mantık ağacı (medyan),1324,-0.071,0.957,213,1.231
+USGS fayı (ShakeMap / FFM; yoksa GEM),Allen 2012 · Rrup,1324,-0.168,0.949,213,1.176
+USGS fayı (ShakeMap / FFM; yoksa GEM),Kale 2015 → WGRW12,1324,0.053,0.982,213,1.186
+USGS fayı (ShakeMap / FFM; yoksa GEM),Mantık ağacı (ortalama),1324,-0.068,0.915,213,1.166
+USGS fayı (ShakeMap / FFM; yoksa GEM),Mantık ağacı (medyan),1324,-0.080,0.920,213,1.160

@@ -33,7 +33,9 @@ from pyproj import Transformer
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.ops import substring, unary_union
 
-GEM_TURKEY = Path(__file__).resolve().parent.parent / "data" / "faults" / "gem_active_faults_turkey.geojson"
+from .paths import resolve_data_path
+
+GEM_TURKEY = resolve_data_path("faults", "gem_active_faults_turkey.geojson")
 FINITE_FAULT_MIN_MW = 6.5
 
 _THINGBAIJAM2017 = {
@@ -228,7 +230,7 @@ def rupture_from_trace(mag, lat, lon, depth, trace_lonlat, rake=0.0, dip=90.0, z
     return rup
 
 
-def _ffm_mean_rake(feats: list[dict]) -> float:
+def _ffm_mean_rake(feats: list[dict], metadata: dict | None = None) -> float:
     rakes, weights = [], []
     for f in feats:
         p = f.get("properties") or {}
@@ -240,6 +242,10 @@ def _ffm_mean_rake(feats: list[dict]) -> float:
         rakes.append(float(rk))
         weights.append(w)
     if not rakes:
+        if isinstance(metadata, dict):
+            mk = metadata.get("rake")
+            if isinstance(mk, numbers.Real) and not isinstance(mk, bool) and math.isfinite(float(mk)):
+                return normalize_rake(float(mk))
         return 0.0
     w_arr = np.asarray(weights, dtype=float)
     if float(w_arr.sum()) <= 0.0:
@@ -248,38 +254,98 @@ def _ffm_mean_rake(feats: list[dict]) -> float:
     return normalize_rake(math.degrees(math.atan2(float(np.sum(w_arr * np.sin(rad))), float(np.sum(w_arr * np.cos(rad))))))
 
 
+_MAX_EARTH_DEPTH_KM = 700.0
+_METER_UNIT_TOKENS = {"m", "meter", "meters", "metre", "metres"}
+_KM_UNIT_TOKENS = {"km", "kilometer", "kilometers", "kilometre", "kilometres"}
+_FFM_PROP_KEYS = {"sf_moment", "trup", "slip", "rise"}
+
+
+def _infer_z_scale(gj: dict, feats: list[dict], zs: list[float], depth_km: float | None = None) -> float:
+    """GeoJSON derinlik koordinatlarının km ölçeğini (1.0 veya 0.001) güvenli biçimde belirler.
+
+    Öncelik sırası:
+    1. Açık birim metadata'sı (``depth_units`` / ``z_units`` / ``units``).
+    2. Fiziksel yerküre derinlik üst sınırı (> 700 → metre; 100–300 km derinlikli km verisi bozulmaz).
+    3. USGS FFM biçimi + odak derinliğine göre belirgin mertebe farkı.
+    """
+    meta = gj.get("metadata")
+    for container in (meta, gj):
+        if not isinstance(container, dict):
+            continue
+        for key in ("depth_units", "z_units", "units"):
+            val = container.get(key)
+            if isinstance(val, str):
+                tok = val.strip().lower()
+                if tok in _METER_UNIT_TOKENS:
+                    return 0.001
+                if tok in _KM_UNIT_TOKENS:
+                    return 1.0
+    if not zs:
+        return 1.0
+    max_z = max(abs(float(z)) for z in zs)
+    if max_z > _MAX_EARTH_DEPTH_KM:
+        return 0.001
+    is_ffm = (
+        (isinstance(meta, dict) and isinstance(meta.get("epicenter"), dict))
+        or any(bool(_FFM_PROP_KEYS & set((f.get("properties") or {}).keys())) for f in feats)
+    )
+    if is_ffm and depth_km is not None and math.isfinite(float(depth_km)) and float(depth_km) > 0.0:
+        if max_z >= 100.0 and (max_z / float(depth_km)) > 50.0:
+            return 0.001
+    return 1.0
+
+
+def _is_3d_rupture_ring(ring: np.ndarray, z_scale: float = 1.0, z_tol: float = 1e-6) -> bool:
+    """Ek halkayı standart düz iç delikten (hole) ayırıp gerçek 3B kırılma yüzeyi olup olmadığını denetler."""
+    if ring.ndim != 2 or ring.shape[1] < 3 or len(ring) < 4 or len(ring) % 2 != 0:
+        return False
+    n = len(ring) // 2
+    top, bot = ring[:n], ring[n:][::-1]
+    dz = (bot[:, 2] - top[:, 2]) * z_scale
+    if float(np.max(np.abs(dz))) <= z_tol or abs(float(np.mean(dz))) <= z_tol:
+        return False
+    return bool(np.all(dz >= -z_tol) or np.all(dz <= z_tol))
+
+
 def rupture_from_geojson(mag, lat, lon, depth, path, rake=None, z_scale=None, source=None) -> Rupture:
     """3B çokgenlerden (ShakeMap rupture.json / FFM alt fayları) sonlu fay.
 
     Her halka [boylam, enlem, derinlik] köşelerinden oluşur. 2n köşeli bir halka, ilk n noktası
     üst kenar, son n noktası (ters sırada) alt kenar olacak şekilde n−1 dörtgene bölünür
     (ShakeMap rupture.json düzeni; 4 köşeli FFM alt fayları da bu düzene uyar).
-    ``z_scale`` derinliği km'ye çevirir (ör. metre için 0.001). Verilmezse otomatik seçilir: en büyük derinlik
-    100'den büyükse metre kabul edilir (USGS FFM.geojson metre, ShakeMap rupture.json km kullanır).
+    ``MultiPolygon`` altındaki çok kollu 3B kırılma halkaları (ör. Pazarcık Narlı kolu) derinlik
+    farkı ve çift köşe denetimiyle standart düz iç deliklerden (hole) ayrıştırılarak okunur.
+    ``z_scale`` derinliği km'ye çevirir (ör. metre için 0.001). Verilmezse açık birim metadata'sı,
+    fiziksel derinlik sınırı (> 700) ve FFM yapısı denetlenerek otomatik seçilir.
     """
     gj = json.loads(Path(path).read_text(encoding="utf-8"))
+    feats = gj["features"] if gj.get("type") == "FeatureCollection" else [gj]
     if z_scale is None:
         zs = [c[2] for c in _iter_coords(gj) if len(c) > 2]
-        z_scale = 0.001 if zs and max(zs) > 100 else 1.0
-    feats = gj["features"] if gj.get("type") == "FeatureCollection" else [gj]
-    rk_val = _ffm_mean_rake(feats) if rake is None else normalize_rake(rake)
+        z_scale = _infer_z_scale(gj, feats, zs, depth_km=depth)
+    rk_val = _ffm_mean_rake(feats, metadata=gj.get("metadata")) if rake is None else normalize_rake(rake)
     rup = Rupture(mag=mag, lat=lat, lon=lon, depth=depth, rake=rk_val, source=source or Path(path).name)
     for f in feats:
-        g = f["geometry"]
+        g = f.get("geometry")
+        if not g:
+            continue
         polys = g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]]
         for poly in polys:
-            ring = np.array(poly[0], float)
-            if ring.ndim != 2 or ring.shape[1] < 3:
-                continue
-            ring = ring[:-1] if np.allclose(ring[0], ring[-1]) else ring
-            if len(ring) < 4 or len(ring) % 2:
-                continue
-            n = len(ring) // 2
-            top, bot = ring[:n], ring[n:][::-1]
-            for i in range(n - 1):
-                c = np.vstack([top[i], top[i + 1], bot[i + 1], bot[i]])
-                x, y = rup.proj.xy(c[:, 0], c[:, 1])
-                rup.quads.append(np.column_stack([x, y, c[:, 2] * z_scale]))
+            for ring_idx, raw_ring in enumerate(poly):
+                ring = np.array(raw_ring, float)
+                if ring.ndim != 2 or ring.shape[1] < 3:
+                    continue
+                ring = ring[:-1] if len(ring) >= 2 and np.allclose(ring[0], ring[-1]) else ring
+                if len(ring) < 4 or len(ring) % 2:
+                    continue
+                if ring_idx > 0 and not _is_3d_rupture_ring(ring, z_scale=z_scale):
+                    continue
+                n = len(ring) // 2
+                top, bot = ring[:n], ring[n:][::-1]
+                for i in range(n - 1):
+                    c = np.vstack([top[i], top[i + 1], bot[i + 1], bot[i]])
+                    x, y = rup.proj.xy(c[:, 0], c[:, 1])
+                    rup.quads.append(np.column_stack([x, y, c[:, 2] * z_scale]))
     if rup.quads:
         rup.ztor = float(min(q[:, 2].min() for q in rup.quads))
         rup.dip = _mean_dip(rup.quads)

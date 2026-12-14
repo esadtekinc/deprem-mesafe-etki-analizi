@@ -19,8 +19,14 @@ from pathlib import Path
 
 import numpy as np
 
-_DATA = Path(__file__).resolve().parent.parent / "data"
-RASTER_CANDIDATES = [_DATA / "vs30" / "vs30_turkey.tif", _DATA / "raw" / "global_vs30.grd", _DATA / "raw" / "global_vs30.tif"]
+from .paths import DATA_DIR, resolve_data_path
+
+_DATA = DATA_DIR
+RASTER_CANDIDATES = [
+    resolve_data_path("vs30", "vs30_turkey.tif"),
+    resolve_data_path("raw", "global_vs30.grd"),
+    resolve_data_path("raw", "global_vs30.tif"),
+]
 _MAX_CACHED_BYTES = 64 * 1024 * 1024
 
 
@@ -52,7 +58,7 @@ def _index_raster_array(arr: np.ndarray, inv_transform, nodata, lat: np.ndarray,
     finite = np.isfinite(lat) & np.isfinite(lon)
     if not np.any(finite):
         return vals
-    cols_f, rows_f = inv_transform * (lon[finite], lat[finite])
+    cols_f, rows_f = inv_transform @ (lon[finite], lat[finite])
     rows_f = np.floor(rows_f)
     cols_f = np.floor(cols_f)
     in_bounds = (
@@ -137,15 +143,45 @@ def assign_vs30(lat, lon, raster: str | os.PathLike | None = DEFAULT_RASTER, fal
     if raster is not None and Path(raster).exists():
         try:
             v = sample_vs30_raster(lat, lon, raster)
-            v = np.where(np.isnan(v), fallback, v)
-            return v, "USGS Vs30 rasteri"
+            missing = np.isnan(v)
+            n_missing = int(missing.sum())
+            if n_missing == 0:
+                return v, "USGS Vs30 rasteri"
+            v = np.where(missing, float(fallback), v)
+            if n_missing == n:
+                warnings.warn(
+                    f"Vs30 rasteri kapsamı dışında/geçersiz ({n_missing}/{n} nokta); "
+                    f"tüm noktalara {fallback:.0f} m/s fallback atandı.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+                return v, f"Varsayılan {fallback:.0f} m/s (raster dışı)"
+            warnings.warn(
+                f"Vs30 rasteri kapsamı dışında/geçersiz ({n_missing}/{n} nokta); "
+                f"eksik noktalara {fallback:.0f} m/s fallback atandı.",
+                UserWarning,
+                stacklevel=2,
+            )
+            return v, f"USGS Vs30 rasteri (kısmi {fallback:.0f} m/s fallback)"
         except ImportError:
             warnings.warn("rasterio kurulu değil; sabit Vs30 kullanılıyor.", stacklevel=2)
     warnings.warn(f"Vs30 rasteri bulunamadı ({raster}); tüm noktalara {fallback} m/s atandı.", stacklevel=2)
     return np.full(n, float(fallback)), f"sabit {fallback:.0f} m/s"
 
 
-def nehrp_class(vs30) -> np.ndarray:
-    """NEHRP zemin sınıfı (A–E) — BSSC sınırları: 1500, 760, 360, 180 m/s."""
-    v = np.asarray(vs30, float)
-    return np.select([v > 1500, v > 760, v > 360, v > 180], ["A", "B", "C", "D"], "E")
+def nehrp_class(vs30):
+    """NEHRP zemin sınıfı (A–E) — BSSC sınırları: 1500, 760, 360, 180 m/s.
+
+    Sonlu olmayan (NaN/±inf) veya ≤ 0 değerler için ``None`` döndürür.
+    """
+    v = np.asarray(vs30, dtype=float)
+    valid = np.isfinite(v) & (v > 0.0)
+    out = np.full(v.shape, None, dtype=object)
+    out[valid & (v <= 180.0)] = "E"
+    out[valid & (v > 180.0)] = "D"
+    out[valid & (v > 360.0)] = "C"
+    out[valid & (v > 760.0)] = "B"
+    out[valid & (v > 1500.0)] = "A"
+    if v.ndim == 0:
+        return out.item()
+    return out

@@ -71,3 +71,19 @@ def test_raster_points_with_geotiff_and_empty_window(tmp_path):
     assert np.allclose(sorted(sub["lon"]), [37.05, 37.05], atol=1e-6)
     empty = raster_points(tif, (40.0, 41.0), (40.0, 41.0))
     assert empty.empty
+
+
+def test_make_figures_uses_shakemap_rupture():
+    import importlib.util
+    from pathlib import Path
+    from mmi_mapper import scale
+
+    path = Path(__file__).resolve().parent.parent / "scripts" / "make_figures.py"
+    spec = importlib.util.spec_from_file_location("make_figures_mod", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.KAHRAMANMARAS_RUPTURE.name == "us6000jllz_shakemap.geojson"
+    assert mod.KAHRAMANMARAS_RUPTURE.exists()
+    assert mod.MMI_COLORS is scale.MMI_COLORS
+    src = path.read_text(encoding="utf-8")
+    assert "rupture_geojson=KAHRAMANMARAS_RUPTURE" in src

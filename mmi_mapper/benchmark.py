@@ -12,9 +12,9 @@ from .rupture import build_rupture
 from .uncertainty import add_uncertainty
 
 BENCH_MODELS = ["legacy", "allen2012_rhyp", "allen2012_rrup", "bayrak2019", "kale2015_wgrw12", "kale2015_ba14",
-                "lt_mean"]
-LABELS = {**MODEL_LABELS, "lt_mean": "Mantık ağacı (ortalama)"}
-DIST_BINS = [0, 25, 50, 100, 200, 400, 1000]
+                "lt_mean", "lt_p50"]
+LABELS = {**MODEL_LABELS, "lt_mean": "Mantık ağacı (ortalama)", "lt_p50": "Mantık ağacı (medyan)"}
+DIST_BINS = [0, 25, 50, 100, 200, 400, 1000, np.inf]
 
 
 def predict_for_observations(event: Event, obs: pd.DataFrame, rupture=None, rupture_geojson=None, tree=None):

@@ -10,11 +10,7 @@ import folium
 import numpy as np
 import pandas as pd
 
-from .scale import describe, to_roman
-
-# ShakeMap MMI renk skalasına yakın tonlar (I → X)
-MMI_COLORS = ["#ffffff", "#bfccff", "#a0e6ff", "#80ffff", "#7aff93", "#ffff00", "#ffc800", "#ff9100", "#ff0000",
-              "#c80000"]
+from .scale import MMI_COLORS, describe, to_roman
 
 
 def _rupture_layer(rup, name="Fay (sonlu kaynak)"):

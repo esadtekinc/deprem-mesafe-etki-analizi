@@ -1,29 +1,33 @@
 grup,model,N,sapma,RMSE,MAE,std
 AFAD (ShakeMap),Eski formül (doğrulanmamış),296,-1.417,1.707,1.535,0.954
 AFAD (ShakeMap),Allen 2012 · Rhyp,296,0.310,0.971,0.741,0.922
-AFAD (ShakeMap),Allen 2012 · Rrup,296,0.438,0.824,0.661,0.699
+AFAD (ShakeMap),Allen 2012 · Rrup,296,0.435,0.822,0.660,0.699
 AFAD (ShakeMap),Bayrak 2019 · R3,296,0.458,1.020,0.790,0.913
-AFAD (ShakeMap),Kale 2015 → WGRW12,296,0.725,1.001,0.817,0.691
-AFAD (ShakeMap),Kale 2015 → Bilal & Askan 2014,296,0.203,0.823,0.656,0.798
-AFAD (ShakeMap),Mantık ağacı (ortalama),296,0.485,0.833,0.671,0.678
+AFAD (ShakeMap),Kale 2015 → WGRW12,296,0.722,0.998,0.814,0.691
+AFAD (ShakeMap),Kale 2015 → Bilal & Askan 2014,296,0.198,0.826,0.659,0.803
+AFAD (ShakeMap),Mantık ağacı (ortalama),296,0.482,0.831,0.671,0.679
+AFAD (ShakeMap),Mantık ağacı (medyan),296,0.496,0.840,0.679,0.679
 KOERI (ShakeMap),Eski formül (doğrulanmamış),34,-2.152,2.313,2.152,0.859
 KOERI (ShakeMap),Allen 2012 · Rhyp,34,-0.367,0.901,0.849,0.835
-KOERI (ShakeMap),Allen 2012 · Rrup,34,-0.093,0.806,0.739,0.813
+KOERI (ShakeMap),Allen 2012 · Rrup,34,-0.102,0.792,0.729,0.797
 KOERI (ShakeMap),Bayrak 2019 · R3,34,-0.218,0.764,0.712,0.743
-KOERI (ShakeMap),Kale 2015 → WGRW12,34,0.223,0.936,0.754,0.923
-KOERI (ShakeMap),Kale 2015 → Bilal & Askan 2014,34,0.225,0.954,0.768,0.940
-KOERI (ShakeMap),Mantık ağacı (ortalama),34,0.086,0.824,0.692,0.832
+KOERI (ShakeMap),Kale 2015 → WGRW12,34,0.207,0.917,0.739,0.907
+KOERI (ShakeMap),Kale 2015 → Bilal & Askan 2014,34,0.208,0.962,0.785,0.954
+KOERI (ShakeMap),Mantık ağacı (ortalama),34,0.073,0.813,0.679,0.822
+KOERI (ShakeMap),Mantık ağacı (medyan),34,0.057,0.810,0.694,0.821
 USGS DYFI,Eski formül (doğrulanmamış),248,-2.142,2.403,2.218,1.091
 USGS DYFI,Allen 2012 · Rhyp,248,-0.513,1.149,0.947,1.030
-USGS DYFI,Allen 2012 · Rrup,248,-0.313,0.958,0.779,0.907
+USGS DYFI,Allen 2012 · Rrup,248,-0.322,0.960,0.776,0.906
 USGS DYFI,Bayrak 2019 · R3,248,-0.296,1.035,0.813,0.994
-USGS DYFI,Kale 2015 → WGRW12,248,-0.194,1.058,0.860,1.042
-USGS DYFI,Kale 2015 → Bilal & Askan 2014,248,-0.242,0.989,0.792,0.961
-USGS DYFI,Mantık ağacı (ortalama),248,-0.254,0.952,0.772,0.919
+USGS DYFI,Kale 2015 → WGRW12,248,-0.205,1.060,0.857,1.042
+USGS DYFI,Kale 2015 → Bilal & Askan 2014,248,-0.258,1.014,0.801,0.983
+USGS DYFI,Mantık ağacı (ortalama),248,-0.264,0.959,0.771,0.924
+USGS DYFI,Mantık ağacı (medyan),248,-0.273,0.966,0.777,0.928
 istasyon (ShakeMap),Eski formül (doğrulanmamış),5,-1.864,2.135,1.864,1.165
 istasyon (ShakeMap),Allen 2012 · Rhyp,5,-0.194,0.898,0.820,0.980
-istasyon (ShakeMap),Allen 2012 · Rrup,5,0.131,0.845,0.741,0.933
+istasyon (ShakeMap),Allen 2012 · Rrup,5,0.069,0.742,0.679,0.826
 istasyon (ShakeMap),Bayrak 2019 · R3,5,-0.149,0.590,0.549,0.639
-istasyon (ShakeMap),Kale 2015 → WGRW12,5,0.393,0.884,0.732,0.885
-istasyon (ShakeMap),Kale 2015 → Bilal & Askan 2014,5,0.474,0.763,0.535,0.669
-istasyon (ShakeMap),Mantık ağacı (ortalama),5,0.288,0.706,0.589,0.721
+istasyon (ShakeMap),Kale 2015 → WGRW12,5,0.286,0.724,0.625,0.744
+istasyon (ShakeMap),Kale 2015 → Bilal & Askan 2014,5,0.359,0.827,0.649,0.832
+istasyon (ShakeMap),Mantık ağacı (ortalama),5,0.201,0.599,0.502,0.631
+istasyon (ShakeMap),Mantık ağacı (medyan),5,0.187,0.624,0.533,0.666

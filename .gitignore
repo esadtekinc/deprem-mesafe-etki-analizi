@@ -5,6 +5,7 @@ deprem_haritasi.html
 *.egg-info/
 .ipynb_checkpoints/
 data/raw/
+data_drive/
 .venv/
 *.part
 .coverage

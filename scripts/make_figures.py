@@ -20,12 +20,26 @@ sys.path.insert(0, str(ROOT))
 from mmi_mapper import observations as O  # noqa: E402
 from mmi_mapper.exposure import exposure  # noqa: E402
 from mmi_mapper.grid import run_latlon_grid  # noqa: E402
-from mmi_mapper.mapping import MMI_COLORS, layered_map  # noqa: E402
+from mmi_mapper.mapping import layered_map  # noqa: E402
 from mmi_mapper.model import Event  # noqa: E402
+from mmi_mapper.scale import MMI_COLORS  # noqa: E402
 
-warnings.filterwarnings("ignore")
+def _configure_warnings() -> None:
+    """Yalnızca bilinen 3. parti gürültü uyarılarını bastır; mmi_mapper uyarılarını yutma."""
+    warnings.filterwarnings("ignore", category=DeprecationWarning, module=r"^(openquake|matplotlib|pyparsing)(\.|$)")
+    warnings.filterwarnings("ignore", category=PendingDeprecationWarning, module=r"^(openquake|matplotlib|pyparsing)(\.|$)")
+    try:
+        from pyparsing import PyparsingDeprecationWarning
+    except ImportError:
+        PyparsingDeprecationWarning = None
+    if PyparsingDeprecationWarning is not None:
+        warnings.filterwarnings("ignore", category=PyparsingDeprecationWarning)
+
+
+_configure_warnings()
 IMG = ROOT / "images"
 RES = ROOT / "results"
+KAHRAMANMARAS_RUPTURE = ROOT / "data" / "ruptures" / "us6000jllz_shakemap.geojson"
 
 
 def main():
@@ -37,13 +51,13 @@ def main():
 
     IMG.mkdir(exist_ok=True)
     ev = Event(7.8, 37.2256, 37.0143, 10.0, event_id="us6000jllz")
-    g, rup = run_latlon_grid(ev, 2.5, 0.05)
+    g, rup = run_latlon_grid(ev, 2.5, 0.05, rupture_geojson=KAHRAMANMARAS_RUPTURE)
     table, places, _ = exposure(ev, 3.0, rupture=rup)
-    table.to_csv(RES / "kahramanmaras_exposure.csv", index=False, float_format="%.0f")
-    places.to_csv(RES / "kahramanmaras_places.csv", index=False, float_format="%.3f")
+    table.to_csv(RES / "kahramanmaras_exposure.csv", index=False, float_format="%.0f", encoding="utf-8")
+    places.to_csv(RES / "kahramanmaras_places.csv", index=False, float_format="%.3f", encoding="utf-8")
     import pandas as pd
 
-    usgs = pd.read_csv(ROOT / "data" / "observations" / "usgs_observations.csv")
+    usgs = pd.read_csv(ROOT / "data" / "observations" / "usgs_observations.csv", encoding="utf-8")
     koeri_km = O.load_koeri(event_id="us6000jllz")
     afad = usgs[(usgs.event_id == "us6000jllz") & (usgs.source == "AFAD (ShakeMap)")]
     afad = afad[~afad["station"].isin(koeri_km["station"].dropna())]
@@ -80,7 +94,7 @@ def main():
             cb.set_ticks(range(1, 11))
             cb.set_ticklabels(["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"])
     axes[0].set_ylabel("Enlem")
-    fig.suptitle("Kahramanmaraş (Pazarcık) Mw 7.8 — 6 Şubat 2023 · siyah çizgi: GEM izi + Thingbaijam (2017) fayı, "
+    fig.suptitle("Kahramanmaraş (Pazarcık) Mw 7.8 — 6 Şubat 2023 · siyah çizgi: USGS ShakeMap kırığı, "
                  "üçgen: KOERI ve AFAD istasyonları", fontsize=11)
     fig.savefig(IMG / "kahramanmaras_mmi_map.png", dpi=130)
     plt.close(fig)

@@ -44,6 +44,57 @@ def test_assign_vs30_and_nehrp_class(tmp_path):
     assert v_fb[0] == 650.0 and "650" in src_fb
 
     assert list(site.nehrp_class([1800, 800, 400, 200, 100])) == ["A", "B", "C", "D", "E"]
+    assert site.nehrp_class(np.nan) is None
+    assert site.nehrp_class(0.0) is None
+    assert site.nehrp_class(-50.0) is None
+    assert site.nehrp_class(np.inf) is None
+    assert site.nehrp_class(180.0) == "E"
+    assert site.nehrp_class(760.0) == "C"
+    assert list(site.nehrp_class([1800, np.nan, 0.0, -10.0, 180.0])) == ["A", None, None, None, "E"]
+
+
+def test_assign_vs30_out_of_raster_warns_and_labels():
+    # Türkiye rasteri içinde geçerli piksel (uyarı yok)
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter("always")
+        v_in, src_in = site.assign_vs30([37.5], [37.0])
+    assert src_in == "USGS Vs30 rasteri" and np.isfinite(v_in[0])
+    assert not any(issubclass(w.category, (UserWarning, PendingDeprecationWarning, DeprecationWarning)) for w in rec)
+
+    # Tümü Türkiye rasteri dışında (Kahire civarı)
+    with pytest.warns(UserWarning, match="fallback"):
+        v_out, src_out = site.assign_vs30([30.0], [31.2])
+    assert v_out[0] == pytest.approx(760.0)
+    assert src_out == "Varsayılan 760 m/s (raster dışı)"
+
+    # Kısmi raster dışı
+    with pytest.warns(UserWarning, match="fallback"):
+        v_mix, src_mix = site.assign_vs30([37.5, 30.0], [37.0, 31.2])
+    assert v_mix[0] == pytest.approx(v_in[0]) and v_mix[1] == pytest.approx(760.0)
+    assert src_mix == "USGS Vs30 rasteri (kısmi 760 m/s fallback)"
+
+
+def test_scale_and_mapping_color_single_source_of_truth():
+    from matplotlib.colors import ListedColormap, to_hex
+    from mmi_mapper import mapping
+
+    assert len(scale.MMI_COLORS) == 10
+    assert mapping.MMI_COLORS is scale.MMI_COLORS
+
+    cmap = ListedColormap(mapping.MMI_COLORS)
+    for k in range(1, 11):
+        _, desc_col = scale.describe(float(k))
+        assert desc_col == scale.MMI_COLORS[k - 1]
+        rgba = cmap((np.clip(float(k), 0.5, 10.5) - 0.5) / (10.5 - 0.5))
+        assert to_hex(rgba).lower() == desc_col.lower()
+
+    # Eski 1-sınıf kaymasının giderildiğini örnek sınıflarda doğrula
+    assert scale.describe(3.0)[1] == "#a0e6ff"
+    assert scale.describe(4.4) == ("Hafif", "#80ffff")
+    assert scale.describe(7.0) == ("Çok güçlü", "#ffc800")
+    assert scale.describe(8.0) == ("Şiddetli", "#ff9100")
+    assert scale.describe(9.2) == ("Yıkıcı", "#ff0000")
+    assert scale.describe(10.0) == ("Aşırı", "#c80000")
 
 
 def test_scale_edge_cases():

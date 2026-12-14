@@ -27,7 +27,8 @@ def test_allen2012_matches_openquake(mag):
     for ours, cls in ((ipe.allen2012_rrup, AllenEtAl2012), (ipe.allen2012_rhyp, AllenEtAl2012Rhypo)):
         mean, sd = ours(mag, R)
         oq_mean, oq_sd, _, _ = get_mean_stds(cls(), ctx, [MMI()])
-        np.testing.assert_allclose(mean, oq_mean[0], atol=1e-10)
+        expected_mean = np.clip(oq_mean[0], 1.0, 10.0) if ours is ipe.allen2012_rhyp else oq_mean[0]
+        np.testing.assert_allclose(mean, expected_mean, atol=1e-10)
         np.testing.assert_allclose(sd, oq_sd[0], atol=1e-10)
 
 
@@ -122,3 +123,85 @@ def test_kahramanmaras_gem_rupture_is_finite_and_closer():
     assert df.rjb.iloc[0] < df.repi.iloc[0] / 3
     # sonlu fayla Allen Rrup, nokta kaynak Rhyp'ten belirgin yüksek olmalı
     assert df.allen2012_rrup.iloc[0] > df.allen2012_rhyp.iloc[0] + 1.0
+
+
+def test_pazarcik_shakemap_includes_narli_branch_and_distances():
+    sm = Path(__file__).resolve().parent.parent / "data" / "ruptures" / "us6000jllz_shakemap.geojson"
+    rup = rupture.rupture_from_geojson(7.8, 37.2256, 37.0143, 10.0, sm)
+    assert len(rup.quads) == 17  # 15 DAF + 2 Narlı başlangıç kolu
+    d_epi = rup.distances([37.2256], [37.0143])
+    assert d_epi["rjb"][0] == pytest.approx(3.81, abs=0.05)
+    # KOERI KHMN / ShakeMap NAR istasyonu (Narlı kolu üzerinde)
+    d_nar = rup.distances([37.392], [37.157])
+    assert d_nar["rjb"][0] < 1.0
+    assert d_nar["rjb"][0] == pytest.approx(0.095, abs=0.02)
+    # AFAD 4615 istasyonu
+    d_4615 = rup.distances([37.387], [37.138])
+    assert d_4615["rjb"][0] < 2.0
+
+
+def test_geojson_flat_hole_ignored_and_metadata_rake_and_deep_km(tmp_path):
+    import json
+
+    # 1) Düz iç delik (sabit z) yok sayılmalı; gerçek 3B kol okunmalı
+    ext_3d = [[37.0, 37.0, 1.0], [37.2, 37.0, 1.0], [37.2, 37.0, 16.0], [37.0, 37.0, 16.0], [37.0, 37.0, 1.0]]
+    flat_hole = [[37.05, 37.01, 1.0], [37.15, 37.01, 1.0], [37.15, 37.05, 1.0], [37.05, 37.05, 1.0], [37.05, 37.01, 1.0]]
+    branch_3d = [[37.1, 37.1, 1.0], [37.15, 37.2, 1.0], [37.15, 37.2, 16.0], [37.1, 37.1, 16.0], [37.1, 37.1, 1.0]]
+
+    f_hole = tmp_path / "with_hole.geojson"
+    f_hole.write_text(json.dumps({
+        "type": "FeatureCollection",
+        "metadata": {"rake": -90.0},
+        "features": [{
+            "type": "Feature",
+            "properties": {"rupture type": "rupture extent"},
+            "geometry": {"type": "MultiPolygon", "coordinates": [[ext_3d, flat_hole, branch_3d]]},
+        }],
+    }), encoding="utf-8")
+    rup = rupture.rupture_from_geojson(7.0, 37.0, 37.1, 10.0, f_hole)
+    assert len(rup.quads) == 2  # ext_3d + branch_3d; flat_hole dışlandı
+    assert rup.rake == pytest.approx(-90.0)
+
+    # 2) metadata.rake yoksa 0.0 dönmeli
+    f_norake = tmp_path / "no_rake.geojson"
+    f_norake.write_text(json.dumps({
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "properties": {},
+            "geometry": {"type": "Polygon", "coordinates": [ext_3d]},
+        }],
+    }), encoding="utf-8")
+    assert rupture.rupture_from_geojson(7.0, 37.0, 37.1, 10.0, f_norake).rake == pytest.approx(0.0)
+
+    # 3) 100–300 km derinlikli km verisi yanlışlıkla 1000'e bölünmemeli
+    deep_km_ring = [[37.0, 37.0, 120.0], [37.2, 37.0, 120.0], [37.2, 37.1, 260.0], [37.0, 37.1, 260.0], [37.0, 37.0, 120.0]]
+    f_deep = tmp_path / "deep_km.geojson"
+    f_deep.write_text(json.dumps({
+        "type": "FeatureCollection",
+        "metadata": {"depth": 180.0},
+        "features": [{
+            "type": "Feature",
+            "properties": {"rupture type": "rupture extent"},
+            "geometry": {"type": "Polygon", "coordinates": [deep_km_ring]},
+        }],
+    }), encoding="utf-8")
+    rup_deep = rupture.rupture_from_geojson(7.0, 37.0, 37.1, 180.0, f_deep)
+    assert rup_deep.ztor == pytest.approx(120.0)
+    assert max(q[:, 2].max() for q in rup_deep.quads) == pytest.approx(260.0)
+
+    # 4) Açık metre birimi metadata'sı varsa 100–700 aralığında da metre dönüşümü çalışmalı
+    meter_ring = [[37.0, 37.0, 100.0], [37.2, 37.0, 100.0], [37.2, 37.0, 500.0], [37.0, 37.0, 500.0], [37.0, 37.0, 100.0]]
+    f_m = tmp_path / "explicit_m.geojson"
+    f_m.write_text(json.dumps({
+        "type": "FeatureCollection",
+        "metadata": {"depth_units": "meters"},
+        "features": [{
+            "type": "Feature",
+            "properties": {},
+            "geometry": {"type": "Polygon", "coordinates": [meter_ring]},
+        }],
+    }), encoding="utf-8")
+    rup_m = rupture.rupture_from_geojson(5.5, 37.0, 37.1, 0.3, f_m)
+    assert rup_m.ztor == pytest.approx(0.1)
+    assert max(q[:, 2].max() for q in rup_m.quads) == pytest.approx(0.5)
