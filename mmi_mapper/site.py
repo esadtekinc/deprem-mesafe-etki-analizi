@@ -19,8 +19,14 @@ from pathlib import Path
 
 import numpy as np
 
-_DATA = Path(__file__).resolve().parent.parent / "data"
-RASTER_CANDIDATES = [_DATA / "vs30" / "vs30_turkey.tif", _DATA / "raw" / "global_vs30.grd", _DATA / "raw" / "global_vs30.tif"]
+from .paths import DATA_DIR, resolve_data_path
+
+_DATA = DATA_DIR
+RASTER_CANDIDATES = [
+    resolve_data_path("vs30", "vs30_turkey.tif"),
+    resolve_data_path("raw", "global_vs30.grd"),
+    resolve_data_path("raw", "global_vs30.tif"),
+]
 _MAX_CACHED_BYTES = 64 * 1024 * 1024
 
 

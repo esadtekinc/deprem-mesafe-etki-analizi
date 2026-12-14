@@ -56,7 +56,7 @@ MIN_LENGTH_RATIO = 0.5
 
 
 def event_params(eid: str) -> dict:
-    d = json.loads((RAW / eid / "detail.json").read_text())
+    d = json.loads((RAW / eid / "detail.json").read_text(encoding="utf-8"))
     lon, lat, depth = d["geometry"]["coordinates"]
     p = d["properties"]
     return dict(event_id=eid, name=EVENTS.get(eid, p.get("place")), mag=p["mag"], mag_type=p.get("magType"),
@@ -82,7 +82,7 @@ def choose_rupture(ev: dict) -> tuple[Path | None, str, float]:
 
 
 def macroseismic_points(stationlist: Path) -> pd.DataFrame:
-    gj = json.loads(stationlist.read_text())
+    gj = json.loads(stationlist.read_text(encoding="utf-8"))
     rows = []
     for f in gj.get("features", []):
         p = f["properties"]
@@ -119,7 +119,7 @@ def build(event_ids):
         if path is not None:
             target = RUP / f"{eid}_{kind}.geojson"
             shutil.copy(path, target)
-            ev["rupture_file"] = str(target.relative_to(ROOT))
+            ev["rupture_file"] = target.relative_to(ROOT).as_posix()
         events.append(ev)
 
         sl = folder / "shakemap_stationlist.json"
@@ -143,8 +143,8 @@ def build(event_ids):
             d["vs30_source"] = np.where(np.isfinite(r), "USGS Vs30 rasteri", "ShakeMap")
             parts.append(d.reindex(columns=COLS))
     df = pd.concat(parts, ignore_index=True)
-    df.to_csv(OUT, index=False, float_format="%.5g")
-    pd.DataFrame(events).to_csv(EVENTS_CSV, index=False)
+    df.to_csv(OUT, index=False, float_format="%.5g", encoding="utf-8")
+    pd.DataFrame(events).to_csv(EVENTS_CSV, index=False, encoding="utf-8")
     print(pd.DataFrame(events)[["event_id", "name", "mag", "rupture", "rupture_length_km"]].to_string(index=False))
     print(df.groupby(["event_id", "source"]).size().to_string())
 

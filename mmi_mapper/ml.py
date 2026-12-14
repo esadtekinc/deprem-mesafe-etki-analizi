@@ -20,10 +20,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .paths import RESULTS_DIR
+
 FEATURES = ["mag", "log_rrup", "log_vs30", "ev_depth_km", "lat", "lon"]
 MONOTONE = [1, -1, -1, 0, 0, 0]
 BACKBONE = "kale2015_wgrw12"
-DEFAULT_MODEL_PATH = Path(__file__).resolve().parent.parent / "results" / "ml" / "lgbm_residual_model.txt"
+DEFAULT_MODEL_PATH = RESULTS_DIR / "ml" / "lgbm_residual_model.txt"
 PARAMS = dict(objective="regression", learning_rate=0.03, n_estimators=300, num_leaves=8, max_depth=3,
               min_child_samples=25, subsample=0.8, subsample_freq=1, colsample_bytree=0.9, reg_lambda=5.0,
               monotone_constraints=MONOTONE, monotone_constraints_method="advanced", random_state=42, verbose=-1)

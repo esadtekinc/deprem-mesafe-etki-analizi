@@ -18,12 +18,13 @@ import pandas as pd
 
 from . import observations as O
 from .model import Event
+from .paths import REPO_ROOT, resolve_data_path, resolve_repo_path
 from .rupture import Rupture, build_rupture
 
-ROOT = Path(__file__).resolve().parent.parent
-EVENTS_CSV = ROOT / "data" / "events.csv"
-USGS_OBS = ROOT / "data" / "observations" / "usgs_observations.csv"
-RAW = ROOT / "data" / "raw"
+ROOT = REPO_ROOT
+EVENTS_CSV = resolve_data_path("events.csv")
+USGS_OBS = resolve_data_path("observations", "usgs_observations.csv")
+RAW = resolve_data_path("raw")
 
 GEOMETRIES = {
     "auto": "USGS fayı (ShakeMap / FFM), yoksa otomatik GEM",
@@ -34,7 +35,7 @@ GEOMETRIES = {
 
 @functools.lru_cache(maxsize=4)
 def _read_csv_cached(resolved: Path, mtime_ns: int, index_col: str | None) -> pd.DataFrame:
-    df = pd.read_csv(resolved)
+    df = pd.read_csv(resolved, encoding="utf-8")
     return df.set_index(index_col) if index_col else df
 
 
@@ -53,7 +54,7 @@ def rupture_file(event_id: str, events: pd.DataFrame | None = None) -> Path | No
     """Olay için repodaki USGS fay dosyası (yoksa ``None``)."""
     e = (load_events() if events is None else events).loc[event_id]
     f = e.get("rupture_file")
-    return ROOT / f if isinstance(f, str) and f else None
+    return resolve_repo_path(f, repo_root=ROOT) if isinstance(f, str) and f else None
 
 
 def event_rupture(event_id: str, geometry: str = "auto", events: pd.DataFrame | None = None) -> Rupture:
@@ -80,4 +81,4 @@ def usgs_observations(event_id: str, path=USGS_OBS, raw_dir=RAW) -> pd.DataFrame
         parts.append(O.load_afad_csv(folder / "afad_stations.csv"))
     if (folder / "field_map.csv").exists():
         parts.append(O.load_field_map(folder / "field_map.csv"))
-    return pd.concat(parts, ignore_index=True)
+    return O.add_quality_flags(pd.concat(parts, ignore_index=True), dataset="usgs", event_id=event_id)

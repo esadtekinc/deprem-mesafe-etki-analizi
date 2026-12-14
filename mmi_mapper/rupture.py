@@ -33,7 +33,9 @@ from pyproj import Transformer
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.ops import substring, unary_union
 
-GEM_TURKEY = Path(__file__).resolve().parent.parent / "data" / "faults" / "gem_active_faults_turkey.geojson"
+from .paths import resolve_data_path
+
+GEM_TURKEY = resolve_data_path("faults", "gem_active_faults_turkey.geojson")
 FINITE_FAULT_MIN_MW = 6.5
 
 _THINGBAIJAM2017 = {

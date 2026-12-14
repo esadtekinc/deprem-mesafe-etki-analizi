@@ -1,7 +1,7 @@
-grup,N,Eski formül (doğrulanmamış),Allen 2012 · Rrup,Bayrak 2019 · R3,Kale 2015 → WGRW12,Mantık ağacı (ortalama)
-Kahramanmaraş (Pazarcık) 2023,447,2.094,0.86,1.051,0.976,0.849
-Kahramanmaraş (Elbistan) 2023,136,1.993,0.955,0.866,1.157,0.989
-Elazığ (Sivrice) 2020,39,1.53,0.792,0.769,0.819,0.916
-Sisam / İzmir 2020,491,2.64,0.948,1.394,0.905,0.828
-Düzce 1999,86,2.061,1.18,1.208,1.112,1.205
-Kocaeli (İzmit) 1999,125,2.079,1.107,1.402,1.048,1.124
+grup,N,Eski formül (doğrulanmamış),Allen 2012 · Rrup,Bayrak 2019 · R3,Kale 2015 → WGRW12,Mantık ağacı (ortalama),Mantık ağacı (medyan)
+Kahramanmaraş (Pazarcık) 2023,447,2.094,0.858,1.051,0.972,0.851,0.859
+Kahramanmaraş (Elbistan) 2023,136,1.993,0.955,0.866,1.157,0.989,0.996
+Elazığ (Sivrice) 2020,39,1.53,0.792,0.769,0.819,0.916,0.849
+Sisam / İzmir 2020,491,2.64,0.948,1.394,0.905,0.828,0.851
+Düzce 1999,86,2.061,1.18,1.208,1.112,1.205,1.188
+Kocaeli (İzmit) 1999,125,2.079,1.107,1.402,1.048,1.124,1.104

@@ -20,9 +20,99 @@ import numpy as np
 import pandas as pd
 
 from .gmice import bilal_askan2014_pgv, wgrw12_pgv
+from .paths import DATA_DIR, resolve_data_path
 
-DATA = Path(__file__).resolve().parent.parent / "data"
-KOERI = DATA / "observations" / "koeri_strong_motion.csv"
+DATA = DATA_DIR
+KOERI = resolve_data_path("observations", "koeri_strong_motion.csv")
+KOERI_MAX_CRUSTAL_DEPTH_KM = 80.0
+KOERI_MIN_SNR_DB = 0.0
+DUZCE_EVENT_ID = "usp0009hev"
+
+
+def add_quality_flags(
+    df: pd.DataFrame,
+    *,
+    dataset: str | None = None,
+    event_id: str | None = None,
+    max_depth_km: float = KOERI_MAX_CRUSTAL_DEPTH_KM,
+    min_snr_db: float = KOERI_MIN_SNR_DB,
+) -> pd.DataFrame:
+    """Ham satırları silmeden deterministik veri kalite bayrakları ekler.
+
+    * KOERI (``dataset="koeri"`` veya ``ev_depth_km``/``snr_db`` sütunları varsa):
+      ``is_crustal`` (``ev_depth_km <= 80.0``), ``snr_ok`` (``snr_db`` ``NaN`` ise ``True``,
+      sayısal ise ``snr_db >= 0.0``), ``qc_pass`` (``is_crustal & snr_ok``) ve ``qc_reason``.
+    * USGS 6-deprem (``dataset="usgs"``): Düzce 1999 (``usp0009hev``) içindeki ``DAPHNE``
+      ağı/kaynağı satırları ``qc_pass = False``, ``qc_reason = "duzce_daphne_anomaly"`` ile
+      işaretlenir; diğer geçerli satırlar ``qc_pass = True``, ``qc_reason = "ok"`` kalır.
+    """
+    out = df.copy()
+    n = len(out)
+    kind = dataset
+    if kind is None:
+        kind = "koeri" if ({"ev_depth_km", "snr_db"} & set(out.columns)) else "usgs"
+
+    if kind == "koeri":
+        if n == 0:
+            out["is_crustal"] = pd.Series(dtype=bool)
+            out["snr_ok"] = pd.Series(dtype=bool)
+            out["qc_pass"] = pd.Series(dtype=bool)
+            out["qc_reason"] = pd.Series(dtype=object)
+            return out
+        if "ev_depth_km" in out.columns:
+            depth = pd.to_numeric(out["ev_depth_km"], errors="coerce")
+            is_crustal = (np.isfinite(depth) & (depth <= float(max_depth_km))).to_numpy(dtype=bool)
+        else:
+            is_crustal = np.ones(n, dtype=bool)
+        if "snr_db" in out.columns:
+            snr = pd.to_numeric(out["snr_db"], errors="coerce")
+            snr_ok = (snr.isna() | (np.isfinite(snr) & (snr >= float(min_snr_db)))).to_numpy(dtype=bool)
+        else:
+            snr_ok = np.ones(n, dtype=bool)
+        qc_pass = is_crustal & snr_ok
+        reasons: list[str] = []
+        for cr, sn in zip(is_crustal, snr_ok):
+            parts = []
+            if not cr:
+                parts.append("non_crustal_depth")
+            if not sn:
+                parts.append("negative_snr")
+            reasons.append(";".join(parts) if parts else "ok")
+        out["is_crustal"] = is_crustal
+        out["snr_ok"] = snr_ok
+        out["qc_pass"] = qc_pass
+        out["qc_reason"] = reasons
+        return out
+
+    if n == 0:
+        out["qc_pass"] = pd.Series(dtype=bool)
+        out["qc_reason"] = pd.Series(dtype=object)
+        return out
+
+    if "event_id" in out.columns:
+        ev_series = out["event_id"]
+        if event_id is not None:
+            ev_series = ev_series.fillna(event_id)
+        is_duzce = ev_series.fillna("").astype(str).eq(DUZCE_EVENT_ID).to_numpy(dtype=bool)
+    elif event_id is not None:
+        is_duzce = np.full(n, str(event_id) == DUZCE_EVENT_ID, dtype=bool)
+    else:
+        is_duzce = np.zeros(n, dtype=bool)
+
+    net_match = (
+        out["network"].fillna("").astype(str).str.upper().str.contains("DAPHNE", regex=False).to_numpy(dtype=bool)
+        if "network" in out.columns
+        else np.zeros(n, dtype=bool)
+    )
+    src_match = (
+        out["source"].fillna("").astype(str).str.upper().str.contains("DAPHNE", regex=False).to_numpy(dtype=bool)
+        if "source" in out.columns
+        else np.zeros(n, dtype=bool)
+    )
+    duzce_daphne = is_duzce & (net_match | src_match)
+    out["qc_pass"] = ~duzce_daphne
+    out["qc_reason"] = np.where(duzce_daphne, "duzce_daphne_anomaly", "ok")
+    return out
 
 
 def _instrumental(df: pd.DataFrame) -> pd.DataFrame:
@@ -35,14 +125,14 @@ def _instrumental(df: pd.DataFrame) -> pd.DataFrame:
 
 def load_koeri(path=KOERI, event_id: str | None = None, min_mw: float | None = None) -> pd.DataFrame:
     """KOERI kuvvetli yer hareketi kayıtları (bkz. data/observations/README.md)."""
-    d = pd.read_csv(path)
+    d = pd.read_csv(path, encoding="utf-8")
     if event_id is not None:
         d = d[d.event_id == event_id]
     if min_mw is not None:
         d = d[d.mw >= min_mw]
     d = d.rename(columns={"sta_lat": "lat", "sta_lon": "lon"})
     d["source"] = "KOERI"
-    return _instrumental(d)
+    return add_quality_flags(_instrumental(d), dataset="koeri")
 
 
 def _find(cols, *patterns):
