@@ -97,11 +97,14 @@ def test_thingbaijam_matches_openquake(mag):
 
 @_REQ_OQ
 def test_kale2015_rake_normalization():
-    mu_270, sd_270 = gmpe.kale2015_pgv(7.0, 270.0, np.array([20.0]), np.array([400.0]))
-    mu_m90, sd_m90 = gmpe.kale2015_pgv(7.0, -90.0, np.array([20.0]), np.array([400.0]))
-    mu_ss, _ = gmpe.kale2015_pgv(7.0, 0.0, np.array([20.0]), np.array([400.0]))
+    mu_270, sd_270, tau_270, phi_270 = gmpe.kale2015_pgv(7.0, 270.0, np.array([20.0]), np.array([400.0]))
+    mu_m90, sd_m90, tau_m90, phi_m90 = gmpe.kale2015_pgv(7.0, -90.0, np.array([20.0]), np.array([400.0]))
+    mu_ss, _, _, _ = gmpe.kale2015_pgv(7.0, 0.0, np.array([20.0]), np.array([400.0]))
     np.testing.assert_allclose(mu_270, mu_m90, atol=1e-12)
     np.testing.assert_allclose(sd_270, sd_m90, atol=1e-12)
+    np.testing.assert_allclose(tau_270, tau_m90, atol=1e-12)
+    np.testing.assert_allclose(phi_270, phi_m90, atol=1e-12)
+    np.testing.assert_allclose(np.hypot(tau_270, phi_270), sd_270, atol=1e-6)
     assert abs(mu_270[0] - mu_ss[0]) > 0.1
 
 

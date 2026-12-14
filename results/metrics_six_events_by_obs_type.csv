@@ -3,23 +3,29 @@ DYFI,Eski formül (doğrulanmamış),327,-2.176,2.422,2.234,1.064
 DYFI,Allen 2012 · Rhyp,327,-0.515,1.120,0.927,0.996
 DYFI,Allen 2012 · Rrup,327,-0.336,0.959,0.780,0.899
 DYFI,Bayrak 2019 · R3,327,-0.492,1.134,0.909,1.023
-DYFI,Kale 2015 → WGRW12,327,-0.189,1.039,0.844,1.024
-DYFI,Kale 2015 → Bilal & Askan 2014,327,-0.142,1.017,0.803,1.008
-DYFI,Mantık ağacı (ortalama),327,-0.248,0.938,0.759,0.907
-DYFI,Mantık ağacı (medyan),327,-0.264,0.948,0.767,0.912
+DYFI,Kale 2015 → WGRW12,327,-0.231,1.047,0.853,1.023
+DYFI,Kale 2015 → Bilal & Askan 2014,327,-0.145,1.000,0.793,0.991
+DYFI,Akkar 2014 → WGRW12,327,-0.447,1.170,0.964,1.082
+DYFI,Akkar 2014 → Bilal & Askan 2014,327,-0.556,1.187,0.965,1.051
+DYFI,Mantık ağacı (ortalama),327,-0.263,0.943,0.763,0.907
+DYFI,Mantık ağacı (medyan),327,-0.278,0.952,0.771,0.912
 enstrümantal,Eski formül (doğrulanmamış),550,-1.747,2.001,1.815,0.978
 enstrümantal,Allen 2012 · Rhyp,550,-0.006,0.934,0.742,0.935
 enstrümantal,Allen 2012 · Rrup,550,0.095,0.847,0.675,0.843
 enstrümantal,Bayrak 2019 · R3,550,-0.081,1.062,0.858,1.060
-enstrümantal,Kale 2015 → WGRW12,550,0.357,0.915,0.710,0.843
-enstrümantal,Kale 2015 → Bilal & Askan 2014,550,0.176,1.138,0.875,1.125
-enstrümantal,Mantık ağacı (ortalama),550,0.196,0.859,0.672,0.838
-enstrümantal,Mantık ağacı (medyan),550,0.188,0.852,0.667,0.832
+enstrümantal,Kale 2015 → WGRW12,550,0.307,0.888,0.689,0.834
+enstrümantal,Kale 2015 → Bilal & Askan 2014,550,0.182,1.104,0.851,1.089
+enstrümantal,Akkar 2014 → WGRW12,550,0.152,0.847,0.657,0.834
+enstrümantal,Akkar 2014 → Bilal & Askan 2014,550,-0.076,1.035,0.781,1.033
+enstrümantal,Mantık ağacı (ortalama),550,0.180,0.852,0.667,0.834
+enstrümantal,Mantık ağacı (medyan),550,0.171,0.846,0.663,0.830
 makrosismik,Eski formül (doğrulanmamış),447,-2.211,2.502,2.250,1.172
 makrosismik,Allen 2012 · Rhyp,447,-0.452,1.142,0.976,1.050
 makrosismik,Allen 2012 · Rrup,447,-0.368,1.053,0.901,0.988
 makrosismik,Bayrak 2019 · R3,447,-0.965,1.421,1.214,1.045
-makrosismik,Kale 2015 → WGRW12,447,-0.145,1.018,0.843,1.008
-makrosismik,Kale 2015 → Bilal & Askan 2014,447,-0.103,1.053,0.820,1.050
-makrosismik,Mantık ağacı (ortalama),447,-0.262,0.964,0.794,0.929
-makrosismik,Mantık ağacı (medyan),447,-0.276,0.979,0.816,0.940
+makrosismik,Kale 2015 → WGRW12,447,-0.169,1.019,0.846,1.006
+makrosismik,Kale 2015 → Bilal & Askan 2014,447,-0.089,1.026,0.793,1.023
+makrosismik,Akkar 2014 → WGRW12,447,-0.280,1.053,0.889,1.016
+makrosismik,Akkar 2014 → Bilal & Askan 2014,447,-0.306,1.015,0.777,0.969
+makrosismik,Mantık ağacı (ortalama),447,-0.267,0.967,0.800,0.931
+makrosismik,Mantık ağacı (medyan),447,-0.284,0.982,0.819,0.941

@@ -1,12 +1,13 @@
-"""Belirsizlik: çeyreklikler, aşma olasılıkları ve mantık ağacı.
+"""Belirsizlik: çeyreklikler, aşma olasılıkları, olasılıksal skorlar ve mantık ağacı.
 
 Her model, bir noktadaki MMI'yı N(μ, σ) normal dağılımıyla tanımlar (IPE'lerde σ doğrudan
-makaleden; GMPE+GMICE zincirinde σ² = (dMMI/dlnPGV·σ_lnPGV)² + σ_GMICE²).
+makaleden; GMPE+GMICE zincirinde 21 noktalı Gauss–Hermite tümlemesi ile
+μ_MMI = E[g(Y)], σ_MMI² = Var(g(Y)) + σ_GMICE²).
 
 Mantık ağacı, dalların ağırlıklı karışımıdır (epistemik + aleatorik belirsizlik):
     F(x) = Σ_i w_i · Φ((x − μ_i)/σ_i)
 Geçersiz (``NaN`` / sonlu olmayan) bir dal satır bazında dışarıda bırakılır ve kalan geçerli
-dalların ağırlıkları toplamı 1 olacak biçimde yeniden normalize edilir.
+daların ağırlıkları toplamı 1 olacak biçimde yeniden normalize edilir.
 
 %16 / %50 / %84 değerleri bu karışımın ters dağılım fonksiyonundan sayısal olarak bulunur ve
 fiziksel MMI ölçeği ``[1.0, 10.0]`` içine kırpılır (``lt_mean``, ``lt_p16``, ``lt_p50``, ``lt_p84``).
@@ -24,29 +25,56 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
+from scipy.special import logsumexp
 from scipy.stats import norm
 
 Q16, Q50, Q84 = 0.16, 0.50, 0.84
 MMI_MIN, MMI_MAX = 1.0, 10.0
+
+DEFAULT_WEIGHTS: dict[str, float] = {
+    "allen2012_rrup": 0.30,
+    "kale2015_wgrw12": 0.30,
+    "kale2015_ba14": 0.20,
+    "bayrak2019": 0.20,
+}
+
+# Opsiyonel çoklu-GMPE mantık ağacı: tek-GMPE (Kale 2015) çift sayımını kırmak için
+# 0.50 GMPE+GMICE toplam ağırlığı Kale 2015 (%50) ve Akkar 2014 ASB14 (%50) arasında
+# simetrik bölünür; IPE ve GMICE oranları varsayılan ağaçla aynı kalır.
+MULTI_GMPE_WEIGHTS: dict[str, float] = {
+    "allen2012_rrup": 0.30,
+    "kale2015_wgrw12": 0.15,
+    "kale2015_ba14": 0.10,
+    "akkar2014_wgrw12": 0.15,
+    "akkar2014_ba14": 0.10,
+    "bayrak2019": 0.20,
+}
 
 
 @dataclass
 class LogicTree:
     """Model ağırlıkları. Toplamları 1'e normalize edilir.
 
-    Varsayılan ağırlıkların gerekçesi (uzman yargısı; docs/logic_tree.md):
-    * allen2012_rrup 0.30 — küresel, yayımlanmış σ'sı olan IPE. Sonlu fay senaryolarında
+    Varsayılan 4 dal (uzman yargısı; ``docs/logic_tree.md``):
+    * ``allen2012_rrup`` 0.30 — küresel, yayımlanmış σ'sı olan IPE. Sonlu fay senaryolarında
       (``finite=True``) ``allen2012_rrup`` korunur; nokta kaynaklarda (``finite=False``)
       otomatik olarak hiposantral sürüm ``allen2012_rhyp`` ile değiştirilir.
-    * kale2015_wgrw12 0.30 — Türkiye GMPE'si + zemin (Vs30) + ShakeMap'in varsayılan GMICE'si.
-    * kale2015_ba14 0.20 — Türkiye GMPE'si + Türkiye GMICE'si; σ_GMICE bir varsayım olduğu için daha düşük.
-    * bayrak2019 0.20 — Türkiye IPE'si; ancak episantral uzaklık kullandığı için sonlu fay
+    * ``kale2015_wgrw12`` 0.30 — Türkiye GMPE'si + zemin (Vs30) + ShakeMap'in varsayılan GMICE'si.
+    * ``kale2015_ba14`` 0.20 — Türkiye GMPE'si + Türkiye GMICE'si; σ_GMICE varsayım olduğu için daha düşük.
+    * ``bayrak2019`` 0.20 — Türkiye IPE'si; ancak episantral uzaklık kullandığı için sonlu fay
       senaryolarında (Mw ≥ 6.5) ağırlığı 0.05'e indirilir ve fark diğer dallara orantılı dağıtılır.
+
+    Opsiyonel 6 dallı çoklu-GMPE yapılandırması (:meth:`multi_gmpe`) GMPE ağırlığını
+    ``KaleEtAl2015Turkey`` ve ``AkkarEtAlRjb2014`` (ASB14) arasında eşit böler.
     """
 
-    weights: dict[str, float] = field(default_factory=lambda: {
-        "allen2012_rrup": 0.30, "kale2015_wgrw12": 0.30, "kale2015_ba14": 0.20, "bayrak2019": 0.20})
+    weights: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
     finite_fault_bayrak_weight: float = 0.05
+
+    @classmethod
+    def multi_gmpe(cls, finite_fault_bayrak_weight: float = 0.05) -> LogicTree:
+        """Kale 2015 + Akkar 2014 (ASB14) çoklu-GMPE mantık ağacı ön ayarı."""
+        return cls(weights=dict(MULTI_GMPE_WEIGHTS), finite_fault_bayrak_weight=finite_fault_bayrak_weight)
 
     def effective(self, finite: bool) -> dict[str, float]:
         w = dict(self.weights)
@@ -93,11 +121,89 @@ def _prepare_mixture(mus, sds, ws):
     return M, S, valid, W, has_valid, M_safe, S_safe
 
 
-def mixture_cdf(x, mus, sds, ws):
-    _, _, _, W, has_valid, M_safe, S_safe = _prepare_mixture(mus, sds, ws)
+def _align_x_with_mixture(x, M_safe, S_safe, W, has_valid):
     x_arr = np.asarray(x, dtype=float)
-    cdf = np.sum(W * norm.cdf((x_arr[None, ...] - M_safe) / S_safe), axis=0)
-    return np.where(has_valid, cdf, np.nan)
+    if M_safe.ndim == 1 and x_arr.ndim >= 1:
+        extra = (1,) * x_arr.ndim
+        M_safe = M_safe.reshape((M_safe.shape[0],) + extra)
+        S_safe = S_safe.reshape((S_safe.shape[0],) + extra)
+        W = W.reshape((W.shape[0],) + extra)
+        has_valid = np.broadcast_to(has_valid, x_arr.shape)
+    else:
+        x_arr, has_valid = np.broadcast_arrays(x_arr, has_valid)
+    return x_arr, M_safe, S_safe, W, has_valid
+
+
+def mixture_cdf(x, mus, sds, ws):
+    """Normal karışım dağılımının birikimli dağılım fonksiyonu F_mix(x)."""
+    if not mus or np.asarray(mus[0]).size == 0:
+        return np.empty(0, dtype=float)
+    _, _, _, W, has_valid, M_safe, S_safe = _prepare_mixture(mus, sds, ws)
+    x_arr, M_safe, S_safe, W, has_valid = _align_x_with_mixture(x, M_safe, S_safe, W, has_valid)
+    x_ok = np.isfinite(x_arr)
+    x_safe = np.where(x_ok, x_arr, 0.0)
+    cdf = np.sum(W * norm.cdf((x_safe[None, ...] - M_safe) / S_safe), axis=0)
+    return np.where(has_valid & x_ok, cdf, np.nan)
+
+
+def mixture_logpdf(x, mus, sds, ws):
+    """Normal karışım dağılımının log-yoğunluğu: log Σ_i w_i · N(x | μ_i, σ_i²)."""
+    if not mus or np.asarray(mus[0]).size == 0:
+        return np.empty(0, dtype=float)
+    _, _, _, W, has_valid, M_safe, S_safe = _prepare_mixture(mus, sds, ws)
+    x_arr, M_safe, S_safe, W, has_valid = _align_x_with_mixture(x, M_safe, S_safe, W, has_valid)
+    x_ok = np.isfinite(x_arr)
+    x_safe = np.where(x_ok, x_arr, 0.0)
+    log_comp = norm.logpdf(x_safe[None, ...], loc=M_safe, scale=S_safe)
+    with np.errstate(divide="ignore"):
+        log_w = np.where(W > 0.0, np.log(W), -np.inf)
+    lp = logsumexp(log_w + log_comp, axis=0)
+    return np.where(has_valid & x_ok, lp, np.nan)
+
+
+def mixture_pdf(x, mus, sds, ws):
+    """Normal karışım dağılımının olasılık yoğunluk fonksiyonu p_mix(x)."""
+    return np.exp(mixture_logpdf(x, mus, sds, ws))
+
+
+def mixture_nll(y, mus, sds, ws):
+    """Normal karışım dağılımı için negatif log-olabilirlik: −log Σ_i w_i · N(y | μ_i, σ_i²)."""
+    return -mixture_logpdf(y, mus, sds, ws)
+
+
+def mixture_pit(y, mus, sds, ws):
+    """Probability Integral Transform: u = F_mix(y) ∈ [0, 1]."""
+    return mixture_cdf(y, mus, sds, ws)
+
+
+def _expected_abs_normal(mu: np.ndarray, sigma: np.ndarray) -> np.ndarray:
+    """X ~ N(mu, sigma²) için E[|X|] = mu·(2Φ(mu/σ) − 1) + 2σ·φ(mu/σ)."""
+    pos = sigma > 0.0
+    s_safe = np.where(pos, sigma, 1.0)
+    z = np.where(pos, mu / s_safe, 0.0)
+    val = mu * (2.0 * norm.cdf(z) - 1.0) + 2.0 * s_safe * norm.pdf(z)
+    return np.where(pos, val, np.abs(mu))
+
+
+def mixture_crps(y, mus, sds, ws):
+    """Normal karışım dağılımı için kapalı-form analitik CRPS (Grimit vd. 2006, Denk. 5).
+
+    CRPS(F, y) = Σ_m w_m A(y − μ_m, σ_m²) − 1/2 · Σ_m Σ_n w_m w_n A(μ_m − μ_n, σ_m² + σ_n²),
+    burada A(μ, σ²) = E[|X|], X ~ N(μ, σ²).
+    """
+    if not mus or np.asarray(mus[0]).size == 0:
+        return np.empty(0, dtype=float)
+    _, _, _, W, has_valid, M_safe, S_safe = _prepare_mixture(mus, sds, ws)
+    y_arr, M_safe, S_safe, W, has_valid = _align_x_with_mixture(y, M_safe, S_safe, W, has_valid)
+    y_ok = np.isfinite(y_arr)
+    y_safe = np.where(y_ok, y_arr, 0.0)
+    term1 = np.sum(W * _expected_abs_normal(y_safe[None, ...] - M_safe, S_safe), axis=0)
+    dmu = M_safe[:, None, ...] - M_safe[None, :, ...]
+    dsd = np.hypot(S_safe[:, None, ...], S_safe[None, :, ...])
+    ww = W[:, None, ...] * W[None, :, ...]
+    term2 = 0.5 * np.sum(ww * _expected_abs_normal(dmu, dsd), axis=(0, 1))
+    crps = np.maximum(term1 - term2, 0.0)
+    return np.where(has_valid & y_ok, crps, np.nan)
 
 
 def mixture_quantile(p: float, mus, sds, ws, tol=1e-4, clip: tuple[float, float] | None = (MMI_MIN, MMI_MAX)):
