@@ -20,12 +20,14 @@ sys.path.insert(0, str(ROOT))
 from mmi_mapper import observations as O  # noqa: E402
 from mmi_mapper.exposure import exposure  # noqa: E402
 from mmi_mapper.grid import run_latlon_grid  # noqa: E402
-from mmi_mapper.mapping import MMI_COLORS, layered_map  # noqa: E402
+from mmi_mapper.mapping import layered_map  # noqa: E402
 from mmi_mapper.model import Event  # noqa: E402
+from mmi_mapper.scale import MMI_COLORS  # noqa: E402
 
 warnings.filterwarnings("ignore")
 IMG = ROOT / "images"
 RES = ROOT / "results"
+KAHRAMANMARAS_RUPTURE = ROOT / "data" / "ruptures" / "us6000jllz_shakemap.geojson"
 
 
 def main():
@@ -37,7 +39,7 @@ def main():
 
     IMG.mkdir(exist_ok=True)
     ev = Event(7.8, 37.2256, 37.0143, 10.0, event_id="us6000jllz")
-    g, rup = run_latlon_grid(ev, 2.5, 0.05)
+    g, rup = run_latlon_grid(ev, 2.5, 0.05, rupture_geojson=KAHRAMANMARAS_RUPTURE)
     table, places, _ = exposure(ev, 3.0, rupture=rup)
     table.to_csv(RES / "kahramanmaras_exposure.csv", index=False, float_format="%.0f")
     places.to_csv(RES / "kahramanmaras_places.csv", index=False, float_format="%.3f")
@@ -80,7 +82,7 @@ def main():
             cb.set_ticks(range(1, 11))
             cb.set_ticklabels(["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"])
     axes[0].set_ylabel("Enlem")
-    fig.suptitle("Kahramanmaraş (Pazarcık) Mw 7.8 — 6 Şubat 2023 · siyah çizgi: GEM izi + Thingbaijam (2017) fayı, "
+    fig.suptitle("Kahramanmaraş (Pazarcık) Mw 7.8 — 6 Şubat 2023 · siyah çizgi: USGS ShakeMap kırığı, "
                  "üçgen: KOERI ve AFAD istasyonları", fontsize=11)
     fig.savefig(IMG / "kahramanmaras_mmi_map.png", dpi=130)
     plt.close(fig)
