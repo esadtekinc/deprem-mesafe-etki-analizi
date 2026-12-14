@@ -46,10 +46,20 @@ from mmi_mapper import events as E  # noqa: E402
 from mmi_mapper import observations as O  # noqa: E402
 from mmi_mapper import paths as P  # noqa: E402
 from mmi_mapper.model import Event  # noqa: E402
+from mmi_mapper.uncertainty import LogicTree  # noqa: E402
 
 RES = P.RESULTS_DIR
 KAHRAMANMARAS = ["us6000jllz", "us6000jlqa"]
-SHOW = ("legacy", "allen2012_rrup", "bayrak2019", "kale2015_wgrw12", "lt_mean", "lt_p50")
+SHOW = ("legacy", "allen2012_rrup", "bayrak2019", "kale2015_wgrw12", "akkar2014_wgrw12", "lt_mean", "lt_p50")
+
+
+def resolve_eval_dir(create: bool = True) -> Path:
+    """Satır bazlı PIT ve δB_e/δW_es tanı çıktıları için dizin (``data_drive/eval/``, yoksa ``results/eval/``)."""
+    out_root = P.resolve_output_dir(create=False)
+    eval_dir = (out_root.parent / "eval") if out_root != RES and out_root.name == "outputs" else (out_root / "eval")
+    if create:
+        eval_dir.mkdir(parents=True, exist_ok=True)
+    return eval_dir
 
 
 # ---------------------------------------------------------------------------
@@ -91,8 +101,8 @@ def run_koeri_events(koeri: pd.DataFrame, event_ids) -> pd.DataFrame:
 
 def md_table(df: pd.DataFrame, cols=("model", "N", "sapma", "RMSE", "MAE"), digits: int = 2) -> str:
     d = df[list(cols)].copy()
-    signed = {"sapma", "sapma_ham", "sapma_qc", "delta_RMSE"}
-    int_cols = {"N", "N_ham", "N_qc", "N_yakın"}
+    signed = {"sapma", "sapma_ham", "sapma_qc", "delta_RMSE", "bias_ln", "reml_bias_ln"}
+    int_cols = {"N", "N_ham", "N_qc", "N_yakın", "n_events", "n_ge_7", "n_ge_8"}
     lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
     for _, r in d.iterrows():
         cells = []
@@ -173,6 +183,7 @@ def geometry_table(event_ids, near_ref: pd.DataFrame) -> pd.DataFrame:
 def main():
     RES.mkdir(parents=True, exist_ok=True)
     plot_dir = P.resolve_output_dir(create=True)
+    eval_dir = resolve_eval_dir(create=True)
     koeri = O.load_koeri()
     evs = usgs_events()
     qc_parts: list[pd.DataFrame] = []
@@ -181,14 +192,20 @@ def main():
         if plot_dir == RES
         else "Ağır PNG grafikleri `data_drive/outputs/` altına yönlendirilmiştir (`results/` ikili dosya şişmesini önlemek için)."
     )
+    eval_note = (
+        "Satır bazlı PIT ve δB_e/δW_es tanı dosyaları `results/eval/` klasörüne yazılmıştır."
+        if eval_dir.parent == RES
+        else "Satır bazlı PIT ve δB_e/δW_es tanı dosyaları `data_drive/eval/` altına yönlendirilmiştir."
+    )
     summary = [
         "# Benchmark sonuçları",
         "",
         "Otomatik üretilmiştir: `python scripts/run_benchmark.py`. Artık = gözlem − tahmin (MMI);",
         "negatif sapma modelin fazla tahmin ettiğini gösterir. Enstrümantal gözlemlerde PGV, Worden vd. (2012)",
-        "ile MMI'ya çevrilmiştir. Vs30 tüm noktalarda USGS Global Vs30 rasterinden alınmıştır.",
+        "ile MMI'ya çevrilmiştir. GMPE → GMICE belirsizlik yayılımı 21 noktalı Gauss–Hermite tümlemesi ile yapılır.",
+        "Vs30 tüm noktalarda USGS Global Vs30 rasterinden alınmıştır.",
         f"Ham satırlar silinmeden kalite bayrakları (`qc_pass`, `qc_reason`) eklenir ve her kümede ham ile QC-temiz",
-        f"metrikler şeffaf biçimde birlikte raporlanır. {plot_note}",
+        f"metrikler şeffaf biçimde birlikte raporlanır. {plot_note} {eval_note}",
         "",
     ]
 
@@ -328,8 +345,84 @@ def main():
                 "Bilal & Askan 2014 ile MMI'ya çevrildiğinde metrikler aşağıdaki gibi değişir.", "",
                 md_table(sens[sens.küme != "Tüm KOERI"], cols=("küme", "model", "gözlem_GMICE", "N", "sapma", "RMSE")),
                 ""]
+
+    # 7) Olasılıksal kalibrasyon paketi (4 küme × varsayılan & çoklu-GMPE) ---
+    datasets = [
+        ("Kahramanmaraş 2023", "kahramanmaras", km),
+        ("Altı büyük deprem", "six_events", six),
+        ("KOERI Mw ≥ 6.0", "m6", m6),
+        ("Tüm KOERI", "koeri_all", allres),
+    ]
+    multi_tree = LogicTree.multi_gmpe()
+    cal_parts: list[pd.DataFrame] = []
+    for ds_name, slug, ds_df in datasets:
+        c_def = B.calibration_metrics(ds_df, tree=None, label="Mantık ağacı (varsayılan, 4 dal)")
+        c_def.insert(0, "küme", ds_name)
+        c_def = c_def.drop(columns=["grup"])
+        cal_parts.append(c_def)
+
+        c_mul = B.calibration_metrics(ds_df, tree=multi_tree, label="Mantık ağacı (çoklu GMPE, 6 dal)")
+        c_mul.insert(0, "küme", ds_name)
+        c_mul = c_mul.drop(columns=["grup"])
+        cal_parts.append(c_mul)
+
+        # Satır bazlı PIT / CRPS / NLL tanıları -> data_drive/eval/ (yoksa results/eval/)
+        pit_def = B.calibration_diagnostics(ds_df, tree=None)
+        pit_def.to_csv(eval_dir / f"pit_{slug}.csv", index=False, float_format="%.5f", encoding="utf-8")
+        pit_mul = B.calibration_diagnostics(ds_df, tree=multi_tree)
+        pit_mul.to_csv(eval_dir / f"pit_{slug}_multi_gmpe.csv", index=False, float_format="%.5f", encoding="utf-8")
+
+    cal_df = pd.concat(cal_parts, ignore_index=True)
+    cal_df.to_csv(RES / "calibration_metrics.csv", index=False, float_format="%.4f", encoding="utf-8")
+    summary += [
+        "## 7. Olasılıksal kalibrasyon metrikleri",
+        "",
+        "Karışım dağılımı (`LogicTree`) için %68 kapsam (`obs_mmi ∈ [lt_p16, lt_p84]`), kapalı-form Normal karışım",
+        "CRPS, NLL, PIT uniformluk özeti (ideal: ortalama `0.50`, std `0.289`) ve sınıf-sınırı tutarlı Brier skorları",
+        "(`p_ge_7` eşik `6.5`, `p_ge_8` eşik `7.5`).",
+        "",
+        md_table(
+            cal_df,
+            cols=("küme", "model", "N", "coverage_68", "crps", "nll", "pit_mean", "pit_std", "brier_ge_7", "brier_ge_8"),
+            digits=3,
+        ),
+        "",
+    ]
+
+    # 8) Döngüselsiz ln(PGV) GMPE doğrulaması ve δB_e / δW_es ayrıştırması ---
+    pgv_parts: list[pd.DataFrame] = []
+    for ds_name, slug, ds_df in datasets:
+        pm = B.pgv_gmpe_metrics(ds_df, gmpe_keys=("kale2015", "akkar2014"))
+        if pm.empty:
+            continue
+        pm.insert(0, "küme", ds_name)
+        pm = pm.drop(columns=["grup"])
+        pgv_parts.append(pm)
+        for gk in ("kale2015", "akkar2014"):
+            r_diag, ev_diag = B.pgv_gmpe_diagnostics(ds_df, gmpe_key=gk)
+            if not r_diag.empty:
+                r_diag.to_csv(eval_dir / f"pgv_residuals_{slug}_{gk}.csv", index=False, float_format="%.5f", encoding="utf-8")
+                ev_diag.to_csv(eval_dir / f"pgv_event_terms_{slug}_{gk}.csv", index=False, float_format="%.5f", encoding="utf-8")
+
+    pgv_df = pd.concat(pgv_parts, ignore_index=True)
+    pgv_df.to_csv(RES / "pgv_gmpe_metrics.csv", index=False, float_format="%.4f", encoding="utf-8")
+    summary += [
+        "## 8. Döngüselsiz ln(PGV) GMPE doğrulaması ve δB_e / δW_es ayrıştırması",
+        "",
+        "Enstrümantal PGV gözlemleri (`pgv_cms > 0`) için GMICE çevrimi olmadan doğrudan `ln(PGV)` uzayında",
+        "GMPE doğrulaması ve REML olay-arası (`τ_emp`) / olay-içi (`φ_emp`) artık ayrıştırması.",
+        "",
+        md_table(
+            pgv_df,
+            cols=("küme", "gmpe", "N", "n_events", "bias_ln", "reml_bias_ln", "rmse_ln",
+                  "tau_emp", "phi_emp", "sigma_emp", "tau_model", "phi_model", "sigma_model", "coverage_68_ln"),
+            digits=3,
+        ),
+        "",
+    ]
+
     summary += ["## Sınırlamalar", "",
-                "- ShakeMap istasyon PGV'leri büyük yatay bileşendir; Kale 2015 geometrik ortalama verir (≈0,1–0,3 MMI).",
+                "- ShakeMap istasyon PGV'leri büyük yatay bileşendir; Kale 2015 ve Akkar 2014 geometrik ortalama verir (≈0,1–0,3 MMI).",
                 "- Makrosismik saha şiddetleri ShakeMap'teki haliyle kullanıldı (1999 depremlerinin gözlenen",
                 "  şiddetleri, Sisam 2020 için EMSC); ölçek dönüşümü uygulanmadı.",
                 "- Düzce 1999 için USGS FFM yok ve ShakeMap Atlas fayı 5 km'lik tek parça; GEM otomatik fay kullanıldı.",

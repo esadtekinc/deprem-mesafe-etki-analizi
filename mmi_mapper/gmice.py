@@ -19,9 +19,14 @@ yani ~0,1–0,3 MMI'lık sistematik bir sapmaya yol açabilir.
 
 from __future__ import annotations
 
+import functools
+import math
+
 import numpy as np
 
 LOG10E = np.log10(np.e)
+DEFAULT_GH_POINTS = 21
+_LN_PGV_EXP_CLIP = 100.0
 
 # esi-shakelib WGRW12, PGV satırları
 WGRW12_PGV = dict(C1=3.78, C2=1.47, C3=2.89, C4=3.16, C5=0.90, C6=0.00, C7=-0.18, T1=0.53, T2=4.56,
@@ -66,8 +71,81 @@ GMICES = {"wgrw12": wgrw12_pgv, "ba14": bilal_askan2014_pgv}
 
 
 def chain_sigma(slope, sigma_ln_pgv, sigma_gmice):
-    """GMPE ve GMICE belirsizliklerinin birleşimi (birinci derece yaklaşım).
+    """GMPE ve GMICE belirsizliklerinin birleşimi (birinci derece Delta yaklaşımı; geriye dönük uyumluluk).
 
     σ_MMI² = (dMMI/dlnPGV · σ_lnPGV)² + σ_GMICE²
+
+    Not: Parçalı-doğrusal büküm (WGRW12 ``log10(PGV) = 0.53``) ve kırpma
+    (BA14 ``PGV < 0.412 cm/s``) bölgelerinde pürüzsüz yayılım için
+    :func:`propagate_gmice_gh` tercih edilir.
     """
     return np.sqrt((slope * sigma_ln_pgv) ** 2 + sigma_gmice**2)
+
+
+@functools.lru_cache(maxsize=8)
+def _gh_rule(n_points: int) -> tuple[np.ndarray, np.ndarray]:
+    """Gauss–Hermite düğümleri ve normalleştirilmiş ağırlıkları (Σ w_k = 1)."""
+    if int(n_points) < 1:
+        raise ValueError(f"n_points en az 1 olmalıdır (verilen: {n_points}).")
+    x, w = np.polynomial.hermite.hermgauss(int(n_points))
+    return x, w / math.sqrt(math.pi)
+
+
+def propagate_gmice_gh(
+    gmice_fn,
+    mu_ln_pgv,
+    sigma_ln_pgv,
+    *,
+    n_points: int = DEFAULT_GH_POINTS,
+    **gmice_kw,
+) -> tuple[np.ndarray, np.ndarray]:
+    """21 noktalı vektörel Gauss–Hermite tümlemesi ile pürüzsüz GMPE → GMICE yayılımı.
+
+    ``Y = ln(PGV) ~ N(mu_ln_pgv, sigma_ln_pgv²)`` iken kırpılmış GMICE dönüşümü
+    ``g(Y)`` için:
+
+    * ``μ_MMI = E[g(Y)] = Σ w_k · g(μ + √2 · σ · x_k)``
+    * ``σ_MMI = sqrt(Var(g(Y)) + E[σ_GMICE(Y)²])``
+
+    hesaplanır. Kırpılmış düz bölgelerde (ör. BA14 ``PGV < 0.412 cm/s``) ``Var(g(Y)) → 0``
+    olup yalnızca ``σ_GMICE`` kalır; WGRW12 büküm noktalarında (``log10(PGV) = -1.21, 0.53``)
+    ise ``σ_MMI`` sıçramasız, pürüzsüz geçiş yapar.
+
+    ``gmice_fn`` bir çağrılabilir (ör. ``wgrw12_pgv``) veya ``GMICES`` anahtarı (``"wgrw12"``,
+    ``"ba14"``) olabilir.
+    """
+    fn = GMICES[gmice_fn] if isinstance(gmice_fn, str) else gmice_fn
+    mu_raw = np.asarray(mu_ln_pgv, dtype=float)
+    sd_raw = np.asarray(sigma_ln_pgv, dtype=float)
+    mu, sd = np.broadcast_arrays(mu_raw, sd_raw)
+    if mu.size == 0:
+        return np.empty(mu.shape, dtype=float), np.empty(mu.shape, dtype=float)
+
+    x, w = _gh_rule(n_points)
+    valid = np.isfinite(mu) & np.isfinite(sd) & (sd >= 0.0)
+    mu_s = np.where(valid, mu, 0.0)
+    sd_s = np.where(valid, sd, 0.0)
+
+    y_q = mu_s[..., None] + math.sqrt(2.0) * sd_s[..., None] * x
+    pgv_q = np.exp(np.clip(y_q, -_LN_PGV_EXP_CLIP, _LN_PGV_EXP_CLIP))
+
+    kw_q = {}
+    for key, val in gmice_kw.items():
+        if val is None:
+            kw_q[key] = None
+        else:
+            arr = np.asarray(val, dtype=float)
+            kw_q[key] = arr[..., None] if arr.ndim > 0 else arr
+
+    mmi_q, _, sd_g_q = fn(pgv_q, **kw_q)
+    mmi_q = np.asarray(mmi_q, dtype=float)
+    sd_g_q = np.asarray(sd_g_q, dtype=float)
+
+    mu_mmi = np.clip(np.sum(w * mmi_q, axis=-1), 1.0, 10.0)
+    var_g = np.sum(w * (mmi_q - mu_mmi[..., None]) ** 2, axis=-1)
+    var_gmice = np.sum(w * (sd_g_q**2), axis=-1)
+    sd_mmi = np.sqrt(np.maximum(var_g + var_gmice, 0.0))
+
+    mu_out = np.where(valid, mu_mmi, np.nan)
+    sd_out = np.where(valid, sd_mmi, np.nan)
+    return mu_out, sd_out
